@@ -136,6 +136,11 @@ describe("a post that goes through", () => {
     expect(await s.tick()).toBe("sent");
     expect(await row()).toMatchObject({ state: "sent", messageId: 42, attempts: 1 });
     expect((await row())?.sentAt?.toISOString()).toBe(START.toISOString());
+    expect(logs).toEqual([`telegram post for ${DROP} sent at ${START.toISOString()}`]);
+    for (const line of logs) {
+      expect(line).not.toContain(TOKEN);
+      expect(line).not.toContain(CHANNEL);
+    }
     later(60_000);
     expect(await s.tick()).toBe("idle");
     expect(calls).toHaveLength(1);

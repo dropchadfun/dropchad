@@ -33,6 +33,22 @@ function firstLine(title: string | null, chainId: number, token: TokenInfo | nul
   return `${dropUnit(chainId, token).symbol} drop`;
 }
 
+/** A list row title is at most this many characters, then `…`. */
+export const LIST_TITLE_MAX = 30;
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * A title over 30 characters shows its first 30, white space at the end trimmed,
+ * then `…`. A character is one letter as seen on screen, so an emoji is never cut in half. The
+ * drop page keeps the full title.
+ */
+export function listTitle(text: string): string {
+  const parts = Array.from(graphemes.segment(text), (part) => part.segment);
+  if (parts.length <= LIST_TITLE_MAX) return text;
+  return `${parts.slice(0, LIST_TITLE_MAX).join("").trimEnd()}…`;
+}
+
 /** Rows and cards. Plain text on line one, the sender on line two. */
 export function linesOfCard(card: DropCardData): CardLines {
   return {

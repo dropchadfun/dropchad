@@ -7,7 +7,7 @@
  * - In the background, never inside a request: 20 seconds for the whole logo and 8
  *   seconds per request, at most 2 at a time, one mint never twice at once, a failed fetch
  *   remembered 1 hour. IPFS links on `ipfs.filebase.io`, then `gateway.pinata.cloud`. The JSON
- *   at most 64 KB, the image at most 1 MB. Every fetch goes through `src/net/safe-fetch.ts`.
+ *   at most 64 KB, the image at most 2 MB. Every fetch goes through `src/net/safe-fetch.ts`.
  * - The type comes from the first bytes: PNG, JPEG, GIF, WebP. SVG and everything else: no logo.
  * - A logo that fails never changes `ok` or `reason`. A refused token gets no fetch.
  * - `logoUrl` is `/api/tokens/<mint>/logo?chain=solana` once kept, `logoPending` while a fetch
@@ -254,7 +254,7 @@ describe("the logo fetcher: the JSON, then its image", () => {
     expect(LOGO_FAIL_TTL_MS).toBe(60 * 60 * 1000);
     expect(LOGO_FAIL_MAX).toBe(10_000);
     expect(JSON_MAX_BYTES).toBe(64 * 1024);
-    expect(IMAGE_MAX_BYTES).toBe(MB);
+    expect(IMAGE_MAX_BYTES).toBe(2 * MB);
     expect(LOGO_TTL_MS).toBe(24 * 60 * 60 * 1000);
     expect(LOGO_STORE_MAX_BYTES).toBe(64 * MB);
   });
@@ -370,13 +370,13 @@ describe("the logo fetcher: the JSON, then its image", () => {
     expect(await w.fetcher.fetch("https://cdn.example/big.json")).toBeNull();
   });
 
-  it("the image at most 1 MB", async () => {
+  it("the image at most 2 MB", async () => {
     const w = world();
     w.web.page("https://cdn.example/ok.json", { body: '{"image":"https://cdn.example/ok.png"}' });
     w.web.page("https://cdn.example/big.json", { body: '{"image":"https://cdn.example/big.png"}' });
-    w.web.page("https://cdn.example/ok.png", { body: padTo(PNG, MB) });
-    w.web.page("https://cdn.example/big.png", { body: padTo(PNG, MB + 1) });
-    expect((await w.fetcher.fetch("https://cdn.example/ok.json"))?.bytes).toHaveLength(MB);
+    w.web.page("https://cdn.example/ok.png", { body: padTo(PNG, 2 * MB) });
+    w.web.page("https://cdn.example/big.png", { body: padTo(PNG, 2 * MB + 1) });
+    expect((await w.fetcher.fetch("https://cdn.example/ok.json"))?.bytes).toHaveLength(2 * MB);
     expect(await w.fetcher.fetch("https://cdn.example/big.json")).toBeNull();
   });
 

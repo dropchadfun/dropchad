@@ -108,9 +108,11 @@ const ROBINHOOD_TOKEN = "0x020bfC650A365f8BB26819deAAbF3E21291018b4";
 describe("the launchpads we know", () => {
   it("the list stays, pump.fun in it, nothing turned on", () => {
     // A later launchpad is one entry here plus its own on chain check in the api.
-    expect(LAUNCHPADS.map((pad) => pad.id)).toEqual(["pump.fun"]);
+    // Pons is in the list, off, so a Pons coin shows no badge.
+    expect(LAUNCHPADS.map((pad) => pad.id)).toEqual(["pump.fun", "pons"]);
     expect(LAUNCHPADS.every((pad) => !pad.on)).toBe(true);
     expect(launchpadOf("pump.fun")).toBeUndefined();
+    expect(launchpadOf("pons")).toBeUndefined();
     expect(launchpadOf("bonk")).toBeUndefined();
     expect(launchpadOf(null)).toBeUndefined();
     expect(launchpadOf(undefined)).toBeUndefined();

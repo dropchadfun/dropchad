@@ -65,6 +65,16 @@ export type DropEvent =
       readonly paidCount: number;
       readonly leafCount: number;
       readonly failedIndexes: readonly number[];
+    }
+  /**
+   * The voice clip turned `made`. `receivers` are the X ids of the
+   * drop's handle leaves; the bus keys the event only by each of them, never by the drop, so
+   * `GET /api/drops/:address/live` never sends it.
+   */
+  | {
+      readonly type: "voice_made";
+      readonly drop: string;
+      readonly receivers: readonly string[];
     };
 
 export type DropEventListener = (event: DropEvent) => void;
@@ -77,35 +87,60 @@ export interface DropEventBus {
   listenerCount(drop: string): number;
 }
 
-export function createDropEventBus(): DropEventBus {
+/** `voice_made` by receiver X id, for the overlay feed of each streamer. */
+export interface ReceiverEventBus {
+  /** Listen to the `voice_made` events of one receiver X id. Returns the unsubscribe function. */
+  subscribeReceiver(xUserId: string, listener: DropEventListener): () => void;
+  receiverListenerCount(xUserId: string): number;
+}
+
+function notify(set: Set<DropEventListener> | undefined, event: DropEvent): void {
+  for (const listener of set ?? []) {
+    try {
+      listener(event);
+    } catch (error) {
+      // A browser that went away mid write must not take the worker down with it.
+      console.error("drop event listener failed", error);
+    }
+  }
+}
+
+function subscribeTo(
+  map: Map<string, Set<DropEventListener>>,
+  key: string,
+  listener: DropEventListener,
+): () => void {
+  const set = map.get(key) ?? new Set<DropEventListener>();
+  set.add(listener);
+  map.set(key, set);
+
+  return () => {
+    set.delete(listener);
+    // Do not leave an empty set behind for every key that was ever watched.
+    if (set.size === 0) map.delete(key);
+  };
+}
+
+export function createDropEventBus(): DropEventBus & ReceiverEventBus {
   const listeners = new Map<string, Set<DropEventListener>>();
+  const receivers = new Map<string, Set<DropEventListener>>();
 
   return {
     emit(event) {
-      const key = canonicalAddress(event.drop);
-      for (const listener of listeners.get(key) ?? []) {
-        try {
-          listener(event);
-        } catch (error) {
-          // A browser that went away mid write must not take the worker down with it.
-          console.error("drop event listener failed", error);
-        }
+      // `voice_made` only by receiver X id, never on the drop key.
+      if (event.type === "voice_made") {
+        for (const xUserId of new Set(event.receivers)) notify(receivers.get(xUserId), event);
+        return;
       }
+      notify(listeners.get(canonicalAddress(event.drop)), event);
     },
 
-    subscribe(drop, listener) {
-      const key = canonicalAddress(drop);
-      const set = listeners.get(key) ?? new Set<DropEventListener>();
-      set.add(listener);
-      listeners.set(key, set);
-
-      return () => {
-        set.delete(listener);
-        // Do not leave an empty set behind for every drop that was ever watched.
-        if (set.size === 0) listeners.delete(key);
-      };
-    },
+    subscribe: (drop, listener) => subscribeTo(listeners, canonicalAddress(drop), listener),
 
     listenerCount: (drop) => listeners.get(canonicalAddress(drop))?.size ?? 0,
+
+    subscribeReceiver: (xUserId, listener) => subscribeTo(receivers, xUserId, listener),
+
+    receiverListenerCount: (xUserId) => receivers.get(xUserId)?.size ?? 0,
   };
 }

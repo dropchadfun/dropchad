@@ -45,7 +45,20 @@
         "implementationV7": "0xa4a5A7284a24eD227D548D54dd854db9D8a8950c",
         "deployBlockV7": 114358527
       },
-      "launchpadFactories": [],
+      "launchpadFactories": [
+        {
+          "key": "pons-v2",
+          "address": "0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e",
+          "adapter": "0x2Dee6a94E33d50a17b81B1F47aD36Ba1DcCe9C1b",
+          "startBlock": null
+        },
+        {
+          "key": "pons-v1",
+          "address": "0xA5aAb3F0c6EeadF30Ef1D3Eb997108E976351feB",
+          "adapter": "0xb75B3DAE413a158C148957b1A1b131a1E85c67Da",
+          "startBlock": null
+        }
+      ],
       "quickTokens": [
         {
           "symbol": "USDG",

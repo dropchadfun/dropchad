@@ -23,6 +23,7 @@
  */
 import {
   MAX_PEOPLE,
+  isXHandle,
   parseHandles,
   type HandleLine,
   type ParsedHandles,
@@ -38,11 +39,12 @@ import {
   type TokenCheckState,
   type TokenFeeTier,
 } from "@/components/create/token";
-import type { TokenCheck } from "@/lib/api";
+import type { TokenCheck, VoiceInput, VoiceItem } from "@/lib/api";
 import { isAddressFor, type ChainFamily, type ChainPill } from "@/lib/chains";
 import { formatAmount, formatCount } from "@/lib/format";
 import type { Giphy } from "@/lib/giphy";
 import { CLOSED_TESTNET_TEXT, oneChainPauseText, pauseChainName } from "@/lib/pause";
+import { smallLetters } from "@/lib/voice";
 import { NO_TICKER } from "@/lib/token";
 
 export type Step = 1 | 2 | 3;
@@ -63,6 +65,44 @@ export function repeatNote(count: number, kind: "handle" | "address"): string {
   return `${formatCount(count)} repeated ${count === 1 ? noun : plural}. their amounts are added together, ${each}.`;
 }
 export type CreateMode = "drop" | "multisend";
+
+/**
+ * The open voice field: the picked key and the text. The open field
+ * always has a voice picked, so a text is never sent without one.
+ */
+export interface VoiceDraft {
+  readonly key: string;
+  readonly text: string;
+}
+
+/** `add a voice`: the first voice of the list, an empty text. */
+export function firstVoiceDraft(voices: readonly VoiceItem[]): VoiceDraft | null {
+  const first = voices[0];
+  return first === undefined ? null : { key: first.key, text: "" };
+}
+
+/**
+ * The chat link prefill: `/@<handle>` redirects to `/create?to=<handle>&voice=1`.
+ * `handle` is a bare X handle or `null` when `to` is missing or outside the handle shape;
+ * `openVoice` is `voice=1`. A repeated value counts by its first one.
+ */
+export interface CreatePrefill {
+  readonly handle: string | null;
+  readonly openVoice: boolean;
+}
+
+export function prefillFromSearch(
+  to: string | string[] | undefined,
+  voice: string | string[] | undefined,
+): CreatePrefill {
+  const firstTo = Array.isArray(to) ? to[0] : to;
+  const firstVoice = Array.isArray(voice) ? voice[0] : voice;
+  return {
+    handle: firstTo !== undefined && isXHandle(firstTo) ? firstTo : null,
+    openVoice: firstVoice === "1",
+  };
+}
+
 /** The token box: the chain's coin, or a token by its address. */
 export type AssetChoice = "native" | "stable" | "token";
 
@@ -101,6 +141,8 @@ export interface FormState {
   readonly title: string;
   /** Drop mode: the picked GIPHY GIF, the id and the kind only. */
   readonly gif: Giphy | null;
+  /** Drop mode: the open voice field; `null` while closed. */
+  readonly voice: VoiceDraft | null;
   readonly refund: string;
   /** The token box, drop mode on Solana. */
   readonly asset: AssetChoice;
@@ -130,6 +172,9 @@ export type FormAction =
     }
   | { type: "title"; value: string }
   | { type: "gif"; value: Giphy | null }
+  | { type: "voice"; value: VoiceDraft | null }
+  /** The voice list arrived on a chat link, the field opens on its first voice. */
+  | { type: "openFirstVoice"; voices: readonly VoiceItem[] }
   | { type: "refund"; value: string }
   | { type: "asset"; value: AssetChoice }
   | { type: "mintText"; value: string }
@@ -169,9 +214,20 @@ export function modeFromSearch(value: string | string[] | undefined): CreateMode
   return first === "multisend" ? "multisend" : "drop";
 }
 
-/** The X login, back to `/create` in the same mode. The api keeps only these. */
-export function createLoginHref(mode: CreateMode): string {
-  const next = mode === "multisend" ? "/create?mode=multisend" : "/create";
+/**
+ * The X login, back to `/create` in the same mode. The api keeps only these.
+ * Drop mode with the chat link handle and voice comes back with them.
+ */
+export function createLoginHref(mode: CreateMode, prefill?: CreatePrefill): string {
+  const handle = prefill?.handle ?? null;
+  const withPrefill =
+    mode === "drop" && prefill?.openVoice === true && handle !== null && isXHandle(handle);
+  const next =
+    mode === "multisend"
+      ? "/create?mode=multisend"
+      : withPrefill
+        ? `/create?to=${handle}&voice=1`
+        : "/create";
   return `/api/auth/x/start?next=${encodeURIComponent(next)}`;
 }
 
@@ -206,13 +262,16 @@ export function initialForm(
   mode: CreateMode = "drop",
   /** Mainnet: the page passes `!TESTNET_ONLY`. */
   beta = false,
+  /** A chat link handle opens drop mode with it as the one receiver, no amount. */
+  prefill?: CreatePrefill,
 ): FormState {
+  const handle = prefill?.handle ?? null;
   return {
     step: 1,
-    mode,
+    mode: handle === null ? mode : "drop",
     chain: pills.find((pill) => pill.selectable)?.key ?? "",
     text: "",
-    handleText: "",
+    handleText: handle === null ? "" : `@${handle} `,
     preview: null,
     handleModes: null,
     createsOff: null,
@@ -220,6 +279,7 @@ export function initialForm(
     chainKeys: Object.fromEntries(pills.map((pill) => [pill.key, pill.chainKey ?? null])),
     title: "",
     gif: null,
+    voice: null,
     refund: "",
     asset: "native",
     mintText: "",
@@ -291,6 +351,17 @@ export function gifForSubmit(state: Pick<FormState, "mode" | "gif">): Giphy | un
   return { id: state.gif.id, kind: state.gif.kind };
 }
 
+/**
+ * The voice the create sends: a drop's picked voice with a text that is not
+ * empty, the text trimmed; never on a multisend, as with the GIF.
+ */
+export function voiceForSubmit(state: Pick<FormState, "mode" | "voice">): VoiceInput | undefined {
+  if (state.mode !== "drop" || state.voice === null) return undefined;
+  // small letters, as the box and the api.
+  const text = smallLetters(state.voice.text.trim());
+  return text === "" ? undefined : { key: state.voice.key, text };
+}
+
 /** The red line under the refund box: the wrong shape for the chain; `null` when empty or ok. */
 function refundShape(refund: string, family: "evm" | "svm"): string | null {
   const value = refund.trim();
@@ -341,6 +412,13 @@ export function reduceForm(state: FormState, action: FormAction): FormState {
       return { ...state, title: action.value };
     case "gif":
       return { ...state, gif: action.value };
+    case "voice":
+      return { ...state, voice: action.value };
+    case "openFirstVoice": {
+      if (state.mode !== "drop" || state.voice !== null) return state;
+      const draft = firstVoiceDraft(action.voices);
+      return draft === null ? state : { ...state, voice: draft };
+    }
     case "refund":
       return { ...state, refund: action.value };
     case "asset":

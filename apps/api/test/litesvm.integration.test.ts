@@ -209,6 +209,9 @@ function rpcOver(svm: LiteSvmLike, relayer: Pubkey): SvmRpc {
         unitsConsumed: Number(meta.computeUnitsConsumed()),
       });
     },
+    // A copy of a signature LiteSVM already ran changes nothing, as on a cluster.
+    // LiteSVM confirms at once, so the relayer never sends one in these runs.
+    sendCopy: () => Promise.resolve(),
     sendTransaction: (bytes) => {
       const tx = toKit(bytes);
       const before = svm.getBalance(pubkeyToBase58(relayer)) ?? 0n;

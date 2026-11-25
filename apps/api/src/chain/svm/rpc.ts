@@ -1,7 +1,7 @@
 /**
  * The Solana JSON-RPC calls this api makes, and no others.
  *
- * Nine methods over `fetch`. Reads take a commitment: `confirmed` drives the live flow, the same
+ * Ten methods over `fetch`. Reads take a commitment: `confirmed` drives the live flow, the same
  * job `seen` does on the EVM side, and `finalized` is what the board and the stats read.
  * Nothing here signs; a transaction arrives already serialized.
  *
@@ -86,10 +86,37 @@ export interface SvmRpc {
   getLatestBlockhash(commitment: Commitment): Promise<LatestBlockhash>;
   getBlockHeight(commitment: Commitment): Promise<number>;
   simulateTransaction(transaction: Uint8Array, commitment: Commitment): Promise<SimulationResult>;
-  /** Returns the signature. Preflight is left on: a transaction that fails simulation is not sent. */
+  /**
+   * Returns the signature. Preflight is left on: a transaction that fails simulation is not sent.
+   * `maxRetries` 0: the node does not resend; the relayer sends copies itself.
+   */
   sendTransaction(transaction: Uint8Array, preflightCommitment: Commitment): Promise<string>;
+  /**
+   * One more copy of a transaction already sent, to the url it names, with
+   * `skipPreflight` and `maxRetries` 0. `backup` goes to the main url when no backup is set.
+   * Never moves to the other url and never logs; a failure is the error.
+   */
+  sendCopy(transaction: Uint8Array, via: "main" | "backup"): Promise<void>;
   getSignatureStatuses(signatures: readonly string[]): Promise<(SignatureStatus | null)[]>;
   getTransaction(signature: string, commitment: Commitment): Promise<TransactionMeta | null>;
+}
+
+/** One account `getTokenAccountsByOwner` found, with its address. */
+export interface TokenAccountFound {
+  readonly pubkey: Pubkey;
+  readonly account: AccountInfo;
+}
+
+/**
+ * The tenth method, apart from `SvmRpc` so every reader and fake of `SvmRpc` stays as it is: the
+ * token accounts one owner holds under one token program.
+ */
+export interface SvmTokenAccountsRpc {
+  getTokenAccountsByOwner(
+    owner: Pubkey,
+    tokenProgram: Pubkey,
+    commitment: Commitment,
+  ): Promise<TokenAccountFound[]>;
 }
 
 export interface SvmRpcOptions {
@@ -135,7 +162,7 @@ function noUrl(): never {
   throw new Error("no Solana RPC url");
 }
 
-export function createSvmRpc(options: SvmRpcOptions): SvmRpc {
+export function createSvmRpc(options: SvmRpcOptions): SvmRpc & SvmTokenAccountsRpc {
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 20_000;
   const urls = typeof options.url === "string" ? [options.url] : [...options.url];
@@ -267,10 +294,18 @@ export function createSvmRpc(options: SvmRpcOptions): SvmRpc {
     async sendTransaction(transaction, preflightCommitment) {
       const result = await call("sendTransaction", [
         base64Of(transaction),
-        { encoding: "base64", preflightCommitment, skipPreflight: false, maxRetries: 3 },
+        { encoding: "base64", preflightCommitment, skipPreflight: false, maxRetries: 0 },
       ]);
       if (typeof result !== "string") throw new Error("sendTransaction returned no signature");
       return result;
+    },
+
+    async sendCopy(transaction, via) {
+      const url = via === "backup" ? (urls[1] ?? main) : main;
+      await callOnce(url, "sendTransaction", [
+        base64Of(transaction),
+        { encoding: "base64", skipPreflight: true, maxRetries: 0 },
+      ]);
     },
 
     async getSignatureStatuses(signatures) {
@@ -290,6 +325,24 @@ export function createSvmRpc(options: SvmRpcOptions): SvmRpc {
               : null,
           err: record["err"] ?? null,
         };
+      });
+    },
+
+    async getTokenAccountsByOwner(owner, tokenProgram, commitment) {
+      const result = await call("getTokenAccountsByOwner", [
+        pubkeyToBase58(owner),
+        { programId: pubkeyToBase58(tokenProgram) },
+        { encoding: "base64", commitment },
+      ]);
+      const values = valueOf(result);
+      if (!Array.isArray(values)) throw new Error("getTokenAccountsByOwner returned no array");
+      return values.map((entry) => {
+        const record = asRecord(entry);
+        const account = decodeAccount(record["account"]);
+        if (typeof record["pubkey"] !== "string" || account === null) {
+          throw new Error("getTokenAccountsByOwner: an entry has an unexpected shape");
+        }
+        return { pubkey: pubkeyFromBase58(record["pubkey"]), account };
       });
     },
 

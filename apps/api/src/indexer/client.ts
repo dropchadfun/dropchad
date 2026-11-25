@@ -27,6 +27,17 @@ export interface IndexerClient {
   /** Every `native_waiting` row not swept, for owner alert 6. */
   listNativeWaiting(): Promise<NativeWaitingResponse>;
   isHealthy(): Promise<boolean>;
+  /**
+   * The newest block the indexer has and its time, unix seconds: Ponder's `GET /status`. For
+   * owner alert 7. Anything but one chain with two whole numbers throws.
+   */
+  getStatus(): Promise<IndexerStatus>;
+}
+
+export interface IndexerStatus {
+  readonly block: number;
+  /** Unix seconds. */
+  readonly time: number;
 }
 
 /** One row of `GET /board-drops` on the indexer. Amounts are wei as decimal strings. */
@@ -139,6 +150,20 @@ export function createIndexerClient(options: IndexerClientOptions): IndexerClien
       } catch {
         return false;
       }
+    },
+
+    async getStatus() {
+      const response = await get("/status");
+      if (!response.ok) throw new IndexerUnavailableError();
+      // Ponder 0.17: `{ <chain name>: { id, block: { number, timestamp } } }`, one chain here.
+      const chains = Object.values((await response.json()) as Record<string, unknown>);
+      const block = (chains[0] as { block?: { number?: unknown; timestamp?: unknown } } | undefined)
+        ?.block;
+      const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+      if (chains.length !== 1 || !whole(block?.number) || !whole(block?.timestamp)) {
+        throw new IndexerUnavailableError();
+      }
+      return { block: block.number, time: block.timestamp };
     },
   };
 }

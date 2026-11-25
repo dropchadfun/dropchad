@@ -9,7 +9,8 @@ import { MainTagPill } from "@/components/site/MainTag";
 import { ROW_LOGO, RowAmount } from "@/components/site/Ticker";
 import { TokenLogo } from "@/components/site/TokenLogo";
 import type { DropCardData } from "@/components/drops/drop-card-data";
-import { factsLine, linesOfCard } from "@/components/drops/drop-lines";
+import { factsLine, linesOfCard, listTitle } from "@/components/drops/drop-lines";
+import { VoiceMark } from "@/components/drops/VoiceMark";
 import { formatCount, listAmount, percent, timeAgo } from "@/lib/format";
 import { dropUnit } from "@/lib/token";
 
@@ -64,7 +65,13 @@ function DropRow({ card }: { card: DropCardData }) {
       <span className="flex min-w-0 items-center gap-3">
         <DropPicture card={card} size={32} />
         <span className="min-w-0">
-          <span className="block truncate font-medium text-chad-text">{lines.first}</span>
+          {/* the short title, the full one in `title`, the voice icon after it */}
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium text-chad-text" title={lines.first}>
+              {listTitle(lines.first)}
+            </span>
+            {card.hasVoice === true ? <VoiceMark /> : null}
+          </span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-chad-text-dim md:flex-nowrap">
             <span className="truncate">
               <SenderLine sender={lines.sender} />

@@ -1,7 +1,7 @@
 # dropchad
 
 Send crypto to anyone on X, just by their username. They sign in with X to claim, with no
-wallet connect. Every drop lives on chain on its own, so anyone can check who really paid.
+wallet connection. Every drop lives on chain on its own, so anyone can check who really paid.
 
 **Status.** Live on Solana mainnet and Robinhood Chain mainnet, in beta. On Solana the program
 `EQatKw7fYigPCJXTc5pYsQQCDJn5XNdqg7AtZJX8n5Ft` has a 2 of 3 Squads multisig as admin and upgrade
@@ -31,6 +31,17 @@ On Robinhood Chain a drop contract has no admin function. The factory and the bi
 change only through the 48 hour timelock. A guardian key can only stop new drops (`pause`) or
 switch off the binder (`revoke`); it can never move money.
 
+## Also live
+
+- **Voice drops.** A drop to X usernames can carry a short voice message: pick a voice and type
+  up to 150 characters. The text is checked before any audio is made, and the clip is made once
+  the drop is live. It plays on the drop page with its words. The audio, the text and the words
+  are deleted when the claim time ends.
+- **Stream overlay.** A streamer signs in with X and gets a private overlay link for OBS, a chat
+  link and a QR code. Voice drops to that streamer play on stream once they are live.
+- **Pons coins on Robinhood Chain.** Any coin launched on Pons can be dropped, next to ETH and
+  USDG. The factory checks each coin through a Pons adapter, below.
+
 ## Live contracts
 
 - **Solana mainnet:** program
@@ -47,6 +58,10 @@ switch off the binder (`revoke`); it can never move money.
     [`0xEd6ff4b9c48C924b222D51208dFA6410dEb155C8`](https://robinhoodchain.blockscout.com/address/0xEd6ff4b9c48C924b222D51208dFA6410dEb155C8)
   - `TimelockController`, 48 hours, owner of the factory and the registry
     [`0x8089bc02641DA493EB2e623D7Cde885C64a93427`](https://robinhoodchain.blockscout.com/address/0x8089bc02641DA493EB2e623D7Cde885C64a93427)
+  - `PonsV2Adapter`, source verified on Sourcify
+    [`0x2Dee6a94E33d50a17b81B1F47aD36Ba1DcCe9C1b`](https://robinhoodchain.blockscout.com/address/0x2Dee6a94E33d50a17b81B1F47aD36Ba1DcCe9C1b)
+  - `PonsV1Adapter`, source verified on Sourcify
+    [`0xb75B3DAE413a158C148957b1A1b131a1E85c67Da`](https://robinhoodchain.blockscout.com/address/0xb75B3DAE413a158C148957b1A1b131a1E85c67Da)
 - **Robinhood Chain testnet (46630):** the EVM drop and factory contracts, test coins only. Their
   addresses are in `packages/chains/src/chains.json`.
 
@@ -93,7 +108,7 @@ key can upgrade the program or change its settings.
 ## Layout
 
 ```
-contracts/evm      Solidity, Foundry: the drop and factory contracts
+contracts/evm      Solidity, Foundry: the drop and factory contracts, the Pons adapters
 contracts/solana   Rust, Anchor: the Solana program
 apps/api           Node api, relayer and worker
 apps/indexer       Ponder indexer for the EVM chains

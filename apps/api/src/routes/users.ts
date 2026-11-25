@@ -26,6 +26,7 @@ import { mayBeLive } from "../drops/hidden.js";
 import { droppedList, SolanaUnavailableError } from "../drops/read.js";
 import { tokenInfoOf } from "../drops/token-info.js";
 import { IndexerUnavailableError } from "../indexer/client.js";
+import { voiceFlagsFor } from "../voice-read.js";
 import type { AppEnv } from "../app.js";
 
 /** X handles: 1 to 15 of `[A-Za-z0-9_]`. Anything else never reaches the database. */
@@ -119,6 +120,12 @@ export function createUserRoutes(): Hono<AppEnv> {
         profile.xUserId,
         RECEIVED_LIMIT,
       );
+      // A yes or no per received drop, never the voice text.
+      const receivedVoiced = await voiceFlagsFor(
+        db,
+        items.map(({ drop }) => drop.address),
+        now(),
+      );
       received = {
         available: true,
         // Never another receiver, the address paid or a usd value.
@@ -130,6 +137,7 @@ export function createUserRoutes(): Hono<AppEnv> {
           amount,
           token: tokenInfoOf(drop),
           sender,
+          hasVoice: receivedVoiced.has(drop.address),
         })),
       };
     } catch (error) {
@@ -143,11 +151,18 @@ export function createUserRoutes(): Hono<AppEnv> {
       received = { available: false };
     }
 
+    // The wall's yes or no per drop.
+    const wallVoiced = await voiceFlagsFor(
+      db,
+      wall.map((row) => row.address),
+      now(),
+    );
+
     return c.json({
       profile: publicProfile,
       totals,
       received,
-      drops: wall.map((row) => ownDropCard(row, publicProfile)),
+      drops: wall.map((row) => ownDropCard(row, publicProfile, wallVoiced.has(row.address))),
     });
   });
 

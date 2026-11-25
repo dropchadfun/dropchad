@@ -3,7 +3,8 @@
  *
  * Five alerts in the private chat of the relayer alert, with the same bot and the same
  * switch: 1 relayer money falling fast, 2 many claims, 3 admin actions, 5 api errors, 6 ETH
- * waiting in a drop. Alert 4 is not in the api.
+ * waiting in a drop, once per drop, 7 the indexer behind the head or not answering,
+ * with one INDEXER OK after it. Alert 4 is not part of the api.
  *
  * **At most once every 30 minutes per key.** `alerts_sent` keeps when each key was last sent,
  * written only after Telegram answered ok: a failed send is tried at the next check, and a
@@ -27,6 +28,7 @@ import {
   alertTitle,
   asTestAlert,
   countOf,
+  mayHaveArrived,
   readableAmount,
   sendPrivateAlert,
 } from "./alert-send.js";
@@ -54,6 +56,7 @@ const DEFAULTS = {
   adminMinutes: 5,
   apiErrorsCount: 20,
   apiErrorsMinutes: 5,
+  indexerBehindMinutes: 10,
 };
 
 const NO_NUMBER = "no number set on a mainnet";
@@ -70,6 +73,7 @@ export interface OwnerAlertInput {
   readonly ADMIN_ALERT_MINUTES?: string | undefined;
   readonly API_ERRORS_ALERT_COUNT?: string | undefined;
   readonly API_ERRORS_ALERT_MINUTES?: string | undefined;
+  readonly INDEXER_BEHIND_ALERT_MINUTES?: string | undefined;
 }
 
 interface NotWatched {
@@ -89,6 +93,9 @@ export interface OwnerAlertSettings {
     readonly notWatched: NotWatched[];
   };
   readonly apiErrors: { count: number; minutes: number } | { notWatched: string };
+  /** Alert 7, the chain the indexer follows (the EVM chain). */
+  readonly indexerBehind:
+    { chainKey: string; minutes: number } | { chainKey: string; notWatched: string };
 }
 
 const byHand = (value: string | undefined): string | null =>
@@ -159,12 +166,24 @@ export function ownerAlertSettings(input: OwnerAlertInput): OwnerAlertSettings {
           minutes: minutesOr(input.API_ERRORS_ALERT_MINUTES, DEFAULTS.apiErrorsMinutes),
         };
 
+  // Alert 7: a mainnet indexer chain only with a number set by hand.
+  const behindByHand = byHand(input.INDEXER_BEHIND_ALERT_MINUTES);
+  const indexerMainnet = findChain(input.CHAIN_KEY)?.kind === "mainnet";
+  const indexerBehind =
+    behindByHand === null && indexerMainnet
+      ? { chainKey: input.CHAIN_KEY, notWatched: NO_NUMBER }
+      : {
+          chainKey: input.CHAIN_KEY,
+          minutes: Number(behindByHand ?? DEFAULTS.indexerBehindMinutes),
+        };
+
   return {
     repeatMinutes: minutesOr(input.ALERT_REPEAT_MINUTES, DEFAULTS.repeatMinutes),
     adminMinutes: minutesOr(input.ADMIN_ALERT_MINUTES, DEFAULTS.adminMinutes),
     fast,
     claims,
     apiErrors,
+    indexerBehind,
   };
 }
 
@@ -263,6 +282,38 @@ export function ethWaitingMessage(chainKey: string, row: EthWaitingRow): string 
     [readableAmount(BigInt(row.amount), 18, "ETH"), `Drop ${row.drop}`, `Refund address ${row.to}`],
     ["The refund address did not take the ETH. It waits in the drop."],
     ["Tell the sender. Once that address can take ETH, anyone can send it on with sweep."],
+  ]);
+}
+
+/**
+ * Alert 7. `block` is the newest block the site has; `null` when the indexer gave no
+ * answer, then `minutes` is how long it gave none.
+ */
+export function indexerBehindMessage(
+  chainKey: string,
+  state: { readonly minutes: number; readonly block: number | null },
+): string {
+  const noAnswer = state.block === null;
+  return alertText([
+    [alertTitle("🔴", "INDEXER BEHIND", chainKey)],
+    noAnswer
+      ? [`No answer for ${countOf(state.minutes, "minute")}`]
+      : [`Behind ${countOf(state.minutes, "minute")}`, `Block ${String(state.block)}`],
+    [
+      noAnswer
+        ? "The indexer does not answer. The drop lists show an error."
+        : "New drops and claims do not show on the site yet.",
+    ],
+    ["Check the indexer and the head reader on the server."],
+  ]);
+}
+
+export function indexerOkMessage(chainKey: string, block: number): string {
+  return alertText([
+    [alertTitle("🟢", "INDEXER OK", chainKey)],
+    [`Block ${String(block)}`],
+    ["The site follows the chain again."],
+    ["Nothing to do."],
   ]);
 }
 
@@ -443,7 +494,7 @@ export async function evmAdminFields(
 }
 
 // ---------------------------------------------------------------------------
-// The live test by hand
+// The test messages by hand
 // ---------------------------------------------------------------------------
 
 /**
@@ -476,6 +527,9 @@ export async function sendSampleAlerts(
       to: "0x0000000000000000000000000000000000000002",
       amount: "50000000000000000",
     }),
+    indexerBehindMessage(ethChainKey ?? "robinhood-testnet", { minutes: 24, block: 116_557_380 }),
+    indexerBehindMessage(ethChainKey ?? "robinhood-testnet", { minutes: 10, block: null }),
+    indexerOkMessage(ethChainKey ?? "robinhood-testnet", 116_565_910),
   ];
   const results: (string | null)[] = [];
   for (const text of texts) results.push(await sendPrivateAlert(deps, asTestAlert(text)));
@@ -497,6 +551,25 @@ export interface EthWaitingWatch {
   readonly read: () => Promise<readonly EthWaitingRow[]>;
 }
 
+/** A block and its time, unix seconds. */
+export interface BlockAt {
+  readonly block: number;
+  readonly time: number;
+}
+
+/**
+ * Alert 7: the chain the indexer follows. `read` is the indexer's `/status`. The
+ * head reader's last good round is `readReader` while the reader runs; without
+ * it the indexer's time alone counts.
+ */
+export interface IndexerBehindWatch {
+  readonly chainKey: string;
+  readonly minutes: number;
+  readonly read: () => Promise<BlockAt>;
+  /** `null` when the reader has no round yet. */
+  readonly readReader?: () => Promise<BlockAt | null>;
+}
+
 export type AlertResult = "sent" | "quiet" | "repeat" | "send-failed";
 
 export interface OwnerAlertDeps {
@@ -516,6 +589,8 @@ export interface OwnerAlertDeps {
   readonly adminMinutes?: number;
   /** Alert 6. `null` or absent is not watched: no indexer. */
   readonly ethWaiting?: EthWaitingWatch | null;
+  /** Alert 7. `null` or absent is not watched. */
+  readonly indexerBehind?: IndexerBehindWatch | null;
 }
 
 export interface OwnerAlerts {
@@ -530,7 +605,9 @@ export interface OwnerAlerts {
   checkApiErrors(): Promise<{ key: string; result: AlertResult }[]>;
   /** Alert 6: once per drop, ever. A failed indexer read gives no result. */
   checkEthWaiting(): Promise<{ key: string; result: AlertResult }[]>;
-  /** The live test by hand: one `TEST` message of each text. Writes nothing to `alerts_sent`. */
+  /** Alert 7: INDEXER BEHIND, or one INDEXER OK after it. Not watched gives no result. */
+  checkIndexerBehind(): Promise<{ key: string; result: AlertResult }[]>;
+  /** The test messages by hand: one `TEST` message of each text. Writes nothing to `alerts_sent`. */
   sendSamples(): Promise<(string | null)[]>;
   start(): Promise<void>;
   stop(): void;
@@ -543,7 +620,16 @@ export function createOwnerAlerts(deps: OwnerAlertDeps): OwnerAlerts {
   const timers: ReturnType<typeof setInterval>[] = [];
   const busy = new Set<string>();
 
-  const send = (text: string) => sendPrivateAlert(deps, text);
+  /**
+   * `null` when sent, or when the send may have arrived: then it counts as sent
+   * and the log says so. Otherwise the status for the log.
+   */
+  async function send(label: string, text: string): Promise<string | null> {
+    const failed = await sendPrivateAlert(deps, text);
+    if (failed === null || !mayHaveArrived(failed)) return failed;
+    deps.log(`owner alert ${label}: counted as sent, ${failed}`);
+    return null;
+  }
 
   async function everSent(key: string): Promise<boolean> {
     const [row] = await db
@@ -570,11 +656,11 @@ export function createOwnerAlerts(deps: OwnerAlertDeps): OwnerAlerts {
     }
   }
 
-  /** One alert: the repeat rule, the send, `sent_at` only after ok. */
+  /** One alert: the repeat rule, the send, `sent_at` only after ok or counted as sent. */
   async function deliver(key: string, text: string): Promise<AlertResult> {
     const now = deps.now();
     if (await recentlySent(key, now)) return "repeat";
-    const failed = await send(text);
+    const failed = await send(key, text);
     if (failed !== null) {
       deps.log(`owner alert ${key}: not sent, ${failed}`);
       return "send-failed";
@@ -702,7 +788,7 @@ export function createOwnerAlerts(deps: OwnerAlertDeps): OwnerAlerts {
       else toSend.push(change);
     }
     if (toSend.length > 0) {
-      const failed = await send(adminMessage(watch.chainKey, toSend));
+      const failed = await send(`admin ${watch.chainKey}`, adminMessage(watch.chainKey, toSend));
       if (failed !== null) {
         deps.log(`owner alert admin ${watch.chainKey}: not sent, ${failed}`);
         // The snapshot stays as it was, so the next check sends these again.
@@ -775,6 +861,87 @@ export function createOwnerAlerts(deps: OwnerAlertDeps): OwnerAlerts {
     return results;
   }
 
+  /** Alert 7: when the indexer first gave no answer. In memory: a restart starts it again. */
+  let noAnswerSince: number | null = null;
+
+  async function sentAt(key: string): Promise<Date | null> {
+    const [row] = await db
+      .select({ sentAt: alertsSent.sentAt })
+      .from(alertsSent)
+      .where(eq(alertsSent.key, key));
+    return row?.sentAt ?? null;
+  }
+
+  /**
+   * Alert 7: INDEXER BEHIND when the newest block the site has is older than the
+   * number, or the indexer gave no answer at every check for that long; one INDEXER OK after
+   * it. A read's error never reaches a message or the log.
+   */
+  async function checkIndexerBehind() {
+    const watch = deps.indexerBehind ?? null;
+    if (watch === null) return [];
+    const behindKey = `indexer_behind:${watch.chainKey}`;
+    const okKey = `indexer_ok:${watch.chainKey}`;
+    const now = deps.now();
+    const limitMs = watch.minutes * MINUTE_MS;
+
+    let status: BlockAt | null;
+    try {
+      status = await watch.read();
+    } catch {
+      status = null;
+    }
+    let reader: BlockAt | null = null;
+    if (watch.readReader !== undefined) {
+      try {
+        reader = await watch.readReader();
+      } catch {
+        reader = null;
+      }
+    }
+
+    if (status === null) {
+      if (noAnswerSince === null) {
+        noAnswerSince = now.getTime();
+        deps.log(`owner alert ${behindKey}: no answer from the indexer`);
+      }
+      const silentMs = now.getTime() - noAnswerSince;
+      if (silentMs < limitMs) return [{ key: behindKey, result: "quiet" as const }];
+      const text = indexerBehindMessage(watch.chainKey, {
+        minutes: Math.floor(silentMs / MINUTE_MS),
+        block: null,
+      });
+      return [{ key: behindKey, result: await deliver(behindKey, text) }];
+    }
+    noAnswerSince = null;
+
+    // The later of the indexer's block and the head reader's last good round.
+    const newest = reader !== null && reader.time > status.time ? reader : status;
+    const behindMs = now.getTime() - newest.time * 1000;
+    if (behindMs > limitMs) {
+      const text = indexerBehindMessage(watch.chainKey, {
+        minutes: Math.floor(behindMs / MINUTE_MS),
+        block: newest.block,
+      });
+      return [{ key: behindKey, result: await deliver(behindKey, text) }];
+    }
+
+    // OK again: once per INDEXER BEHIND, no 30 minute rule.
+    const behindAt = await sentAt(behindKey);
+    const okAt = await sentAt(okKey);
+    if (behindAt === null || (okAt !== null && okAt >= behindAt)) {
+      return [{ key: behindKey, result: "quiet" as const }];
+    }
+    const failed = await send(okKey, indexerOkMessage(watch.chainKey, newest.block));
+    if (failed !== null) {
+      deps.log(`owner alert ${okKey}: not sent, ${failed}`);
+      return [{ key: okKey, result: "send-failed" as const }];
+    }
+    await markSent([okKey], now);
+    deps.log(`owner alert ${okKey}: sent`);
+    return [{ key: okKey, result: "sent" as const }];
+  }
+
   const sendSamples = () =>
     sendSampleAlerts(
       deps,
@@ -804,6 +971,7 @@ export function createOwnerAlerts(deps: OwnerAlertDeps): OwnerAlerts {
     countApiError,
     checkApiErrors,
     checkEthWaiting,
+    checkIndexerBehind,
     sendSamples,
     async start() {
       await guarded(checkAdmin, "admin");
@@ -822,6 +990,7 @@ export function createOwnerAlerts(deps: OwnerAlertDeps): OwnerAlerts {
         "claims",
       );
       every(CHECK_EVERY_MS, checkEthWaiting, "eth_waiting");
+      every(CHECK_EVERY_MS, checkIndexerBehind, "indexer_behind");
     },
     stop() {
       for (const timer of timers) clearInterval(timer);

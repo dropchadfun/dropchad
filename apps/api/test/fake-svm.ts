@@ -1420,10 +1420,27 @@ export interface FakeSvmRpcOptions {
   readonly loseSends?: readonly number[];
   /** Each send runs, but its status is found only once its blockhash has expired. */
   readonly landLate?: boolean;
-  /** Each call in order: `send`, `status`, `height:<commitment>`. */
+  /** Each call in order: `send`, `copy:main`, `copy:backup`, `status`, `height:<commitment>`. */
   readonly log?: string[];
-  /** Called inside each `sendTransaction`, with the count of sends so far. */
+  /** Called inside each `sendTransaction` and each `sendCopy`, with the count of sends so far. */
   readonly onSend?: (count: number) => void;
+  /**
+   * The first `loseCopies` copies of every signature are lost, the first send
+   * counted as copy 1. A later copy of the same signature lands.
+   */
+  readonly loseCopies?: number;
+  /** Every copy of the first `loseAttempts` distinct signatures is lost: each attempt expires. */
+  readonly loseAttempts?: number;
+  /** These `sendCopy` calls, counted from 1 over the whole run, throw an `RpcError`. */
+  readonly failCopies?: readonly number[];
+  /** The first `processedReads` status reads of a landed signature say `processed` only. */
+  readonly processedReads?: number;
+  /** A landed send of these attempts (counted from 1) fails with a program error. */
+  readonly failLandedAttempts?: readonly number[];
+  /** How far a status read that finds nothing moves the block height. Default 100. */
+  readonly heightStep?: number;
+  /** Every send and copy, in order. */
+  readonly sends?: FakeSend[];
   /**
    * A table that cannot be loaded makes `simulateTransaction` throw an `RpcError`, the way a
    * node answers a transaction it cannot sanitize, in place of an `err` in the result.
@@ -1433,10 +1450,68 @@ export interface FakeSvmRpcOptions {
   readonly onMultiple?: (keys: readonly Pubkey[]) => void;
 }
 
+/** One send or copy as the fake saw it. */
+export interface FakeSend {
+  readonly signature: string;
+  /** `send` is `sendTransaction`; `main` and `backup` are `sendCopy`. */
+  readonly how: "send" | "main" | "backup";
+  /** Which copy of this signature, the first send counted as 1. */
+  readonly copy: number;
+  /** Which attempt, by the order the distinct signatures were first seen. */
+  readonly attempt: number;
+}
+
 export function createFakeSvmRpc(svm: FakeSvm, options: FakeSvmRpcOptions = {}): SvmRpc {
   const clockId = "SysvarC1ock11111111111111111111111111111111";
   /** The block height each landed send was made at, for `landLate`. */
   const sentAtHeight = new Map<string, number>();
+  /** The distinct signatures in the order they were first sent: the attempts. */
+  const attempts: string[] = [];
+  /** The copies sent of each signature, the first send counted. */
+  const copiesOf = new Map<string, number>();
+  /** The status reads of each landed signature, for `processedReads`. */
+  const readsOf = new Map<string, number>();
+  let copyCalls = 0;
+  const heightStep = options.heightStep ?? 100;
+
+  /** One send or copy reaching the cluster, or lost on the way. Returns the signature. */
+  const deliver = (tx: Uint8Array, how: FakeSend["how"]): string => {
+    const { signatures } = decodeTransaction(tx);
+    const signature = pubkeyToBase58(signatures[0] as Uint8Array);
+    svm.sent.push(new Uint8Array(tx));
+    if (!copiesOf.has(signature)) attempts.push(signature);
+    const copy = (copiesOf.get(signature) ?? 0) + 1;
+    copiesOf.set(signature, copy);
+    const attempt = attempts.indexOf(signature) + 1;
+    options.log?.push(how === "send" ? "send" : `copy:${how}`);
+    options.sends?.push({ signature, how, copy, attempt });
+    options.onSend?.(svm.sent.length);
+    const lost =
+      svm.sent.length <= (options.dropSends ?? 0) ||
+      options.loseSends?.includes(svm.sent.length) === true ||
+      attempt <= (options.loseAttempts ?? 0) ||
+      copy <= (options.loseCopies ?? 0);
+    if (lost) return signature;
+    // The cluster runs a signature once. A copy of one it already ran changes nothing.
+    if (svm.transactions.has(signature)) return signature;
+    sentAtHeight.set(signature, svm.blockHeight);
+    if (options.failLandedAttempts?.includes(attempt) === true) {
+      // It lands and the program refuses it. The fake keeps the state as it was before it.
+      const before = svm.snapshot();
+      const executed = svm.executed.length;
+      const meta = svm.run(tx);
+      svm.restore(before);
+      svm.executed.length = executed;
+      svm.transactions.set(signature, {
+        ...meta,
+        err: { InstructionError: [0, { Custom: 6000 }] },
+      });
+      return signature;
+    }
+    const meta = svm.run(tx);
+    svm.transactions.set(signature, meta);
+    return signature;
+  };
   const info = (key: Pubkey, commitment?: Commitment): AccountInfo | null => {
     // The Clock sysvar, 40 bytes, `unix_timestamp` at 32: the cluster's own time, `svm.clock`.
     if (pubkeyToBase58(key) === clockId) {
@@ -1503,20 +1578,16 @@ export function createFakeSvmRpc(svm: FakeSvm, options: FakeSvmRpcOptions = {}):
     },
     sendTransaction: (tx) => {
       options.failSend?.();
-      const { signatures } = decodeTransaction(tx);
-      const signature = pubkeyToBase58(signatures[0] as Uint8Array);
-      svm.sent.push(new Uint8Array(tx));
-      options.log?.push("send");
-      options.onSend?.(svm.sent.length);
-      if (
-        svm.sent.length <= (options.dropSends ?? 0) ||
-        options.loseSends?.includes(svm.sent.length) === true
-      )
-        return Promise.resolve(signature);
-      sentAtHeight.set(signature, svm.blockHeight);
-      const meta = svm.run(tx);
-      svm.transactions.set(signature, meta);
-      return Promise.resolve(signature);
+      return Promise.resolve(deliver(tx, "send"));
+    },
+    sendCopy: (tx, via) => {
+      copyCalls += 1;
+      if (options.failCopies?.includes(copyCalls) === true) {
+        options.log?.push(`copy-failed:${via}`);
+        return Promise.reject(new RpcError("sendTransaction", 429, "http 429"));
+      }
+      deliver(tx, via);
+      return Promise.resolve();
     },
     getSignatureStatuses: (signatures) =>
       Promise.resolve(
@@ -1528,8 +1599,14 @@ export function createFakeSvmRpc(svm: FakeSvm, options: FakeSvmRpcOptions = {}):
             options.landLate === true && sentAt !== undefined && svm.blockHeight <= sentAt + 150;
           if (meta === undefined || options.neverConfirm === true || hidden) {
             // An unconfirmed transaction still moves the chain along, so an expiry can be seen.
-            svm.blockHeight += 100;
+            svm.blockHeight += heightStep;
             return null;
+          }
+          const reads = (readsOf.get(signature) ?? 0) + 1;
+          readsOf.set(signature, reads);
+          if (reads <= (options.processedReads ?? 0)) {
+            svm.blockHeight += 1;
+            return { slot: meta.slot, confirmationStatus: "processed" as const, err: null };
           }
           return { slot: meta.slot, confirmationStatus: "confirmed" as const, err: meta.err };
         }),

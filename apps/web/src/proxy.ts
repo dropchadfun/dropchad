@@ -14,6 +14,14 @@ export function proxy(request: NextRequest): NextResponse {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
+  // The bare layout of the overlay page: set here only, never
+  // taken from the visitor.
+  requestHeaders.delete("x-dc-bare");
+  const path = request.nextUrl.pathname;
+  // The QR page is drawn bare too, for its own OBS source.
+  if (path === "/overlay" || /^\/qr\/[^/]+$/.test(path)) {
+    requestHeaders.set("x-dc-bare", "overlay");
+  }
   requestHeaders.set("Content-Security-Policy", policy);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });

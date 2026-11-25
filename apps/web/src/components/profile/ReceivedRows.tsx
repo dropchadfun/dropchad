@@ -3,6 +3,8 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 
 import { DropPicture } from "@/components/drops/DropPicture";
+import { listTitle } from "@/components/drops/drop-lines";
+import { VoiceMark } from "@/components/drops/VoiceMark";
 import { Empty } from "@/components/site/Empty";
 import { MainTagPill } from "@/components/site/MainTag";
 import { RowSkeleton } from "@/components/site/Skeleton";
@@ -72,7 +74,13 @@ function ReceivedRow({ item }: { item: ReceivedItem }) {
           size={32}
         />
         <span className="min-w-0">
-          <span className="block truncate font-medium text-chad-text">{title}</span>
+          {/* the short title, the full one in `title`, the voice icon after it */}
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium text-chad-text" title={title}>
+              {listTitle(title)}
+            </span>
+            {item.hasVoice === true ? <VoiceMark /> : null}
+          </span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-chad-text-dim md:flex-nowrap">
             <span className="truncate">from @{item.sender.handle}</span>
             <MainTagPill tags={tags} className="md:hidden" />

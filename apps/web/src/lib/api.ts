@@ -146,6 +146,11 @@ export interface ChainInfo {
         readonly wei?: string | null;
       }[]
     | null;
+  /**
+   * The launchpads that count right now, `["pons"]`; `[]` with
+   * none; `null` when the api could not read them; absent from an older api. Read by the `/how` page.
+   */
+  readonly launchpads?: readonly string[] | null;
 }
 
 export function getChains(): Promise<{ chains: ChainInfo[] }> {
@@ -274,6 +279,8 @@ export interface OwnDropCard {
   readonly createdAt: string;
   /** Always `null` for a multisend: the api never names its sender. */
   readonly creator: Profile | null;
+  /** A voice to show in a list row; absent from the drop page and an older api. */
+  readonly hasVoice?: boolean;
 }
 
 export type OwnState =
@@ -387,6 +394,8 @@ export interface DropDetail {
           readonly refundRecipient: string;
           /** The drop's GIF; `null` without one, absent from an older api. */
           readonly giphy?: Giphy | null;
+          /** The voice message; `null` without one, absent from an older api. */
+          readonly voice?: VoiceAnswer | null;
           readonly merkleRoot: string;
           /** `null` where the manifest does not answer: a multisend, not the sender. */
           readonly manifestUrl: string | null;
@@ -464,6 +473,8 @@ export type CreateDropInput = {
       readonly handles: readonly { handle: string; amount: string; xUserId: string }[];
       /** The drop's GIF, the id and the kind only. */
       readonly giphy?: Giphy;
+      /** The voice message: a key from `GET /api/voices` and the text. */
+      readonly voice?: VoiceInput;
       /** `native`, the default, or a token's mint: a token drop, Solana only. */
       readonly asset?: string;
     }
@@ -483,7 +494,10 @@ export interface TokenCheck {
   readonly logoUrl: string | null;
   /** The api is fetching the logo in the background; absent on older answers. */
   readonly logoPending?: boolean;
-  readonly launchpad: "pump.fun" | null;
+  /** `pons` on Robinhood when a Pons adapter accepted the token. */
+  readonly launchpad: "pump.fun" | "pons" | null;
+  /** Robinhood: the Pons factory; absent for a listed token and on Solana. */
+  readonly tokenFactory?: string;
   readonly ok: boolean;
   readonly reason: string | null;
 }
@@ -561,6 +575,93 @@ export interface TokenFunding {
   readonly amountDisplay: string;
   /** Solana Pay with `spl-token`, to the drop address. */
   readonly paymentUri: string;
+}
+
+// ---------------------------------------------------------------------------
+// the voice message
+// ---------------------------------------------------------------------------
+
+/** One voice of `GET /api/voices`: the key and the name, never the voice id. */
+export interface VoiceItem {
+  readonly key: string;
+  readonly name: string;
+}
+
+/** What the create and the check send. */
+export interface VoiceInput {
+  readonly key: string;
+  readonly text: string;
+}
+
+/** `GET /api/voices`. `[]` while the switch is off or the list is empty. */
+export function listVoices(): Promise<VoiceItem[]> {
+  return request("/api/voices");
+}
+
+/**
+ * `POST /api/voice/check`: a session and the CSRF pair. `{ ok: true }`, or an `ApiError`
+ * with `voice_text_refused`, `voice_check_unavailable`, `voice_check_limit` or another code.
+ */
+export function checkVoice(input: VoiceInput, csrfToken: string): Promise<{ ok: true }> {
+  return request("/api/voice/check", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-dropchad-csrf": csrfToken },
+    body: JSON.stringify({ key: input.key, text: input.text }),
+  });
+}
+
+/** `GET /api/drops/:address/voice`: the clip's audio bytes, fetched only on play. */
+export function dropVoiceAudioPath(address: string): string {
+  return `/api/drops/${encodeURIComponent(address)}/voice`;
+}
+
+/** `GET /api/voices/:key/sample`: `{ name, text, words }` or `404`. */
+export function voiceSamplePath(key: string): string {
+  return `/api/voices/${encodeURIComponent(key)}/sample`;
+}
+
+/** `GET /api/voices/:key/sample/audio`: the sample's audio bytes. */
+export function voiceSampleAudioPath(key: string): string {
+  return `${voiceSamplePath(key)}/audio`;
+}
+
+/** One word of a clip and when it is said, in milliseconds. */
+export interface VoiceWord {
+  readonly w: string;
+  readonly s: number;
+  readonly e: number;
+}
+
+/** The voice of a drop: loading while waiting, the words when made. */
+export type VoiceAnswer =
+  | { readonly state: "waiting"; readonly name: string }
+  | {
+      readonly state: "made";
+      readonly name: string;
+      readonly text: string;
+      readonly words: readonly VoiceWord[];
+    };
+
+/** `GET /api/voices/:key/sample`, as a made answer; `null` on a `404` or any failure. */
+export async function getVoiceSample(key: string): Promise<VoiceAnswer | null> {
+  try {
+    const sample = await request<{ name: string; text: string; words: VoiceWord[] }>(
+      voiceSamplePath(key),
+    );
+    return { state: "made", name: sample.name, text: sample.text, words: sample.words };
+  } catch {
+    return null;
+  }
+}
+
+/** True when the voice has a stored sample; a `404` or any failure is false. */
+export async function hasVoiceSample(key: string): Promise<boolean> {
+  try {
+    await request(voiceSamplePath(key));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function createDrop(input: CreateDropInput, csrfToken: string): Promise<CreatedDrop> {
@@ -897,8 +998,131 @@ export interface ReceivedItem {
   readonly amount: string;
   readonly token: TokenInfo | null;
   readonly sender: Profile;
+  /** A voice to show in the row; absent from an older api. */
+  readonly hasVoice?: boolean;
 }
 
 export function getUser(handle: string): Promise<UserPage> {
   return request(`/api/users/${encodeURIComponent(handle)}`);
+}
+
+// ---------------------------------------------------------------------------
+// the stream overlay
+// ---------------------------------------------------------------------------
+
+/** `GET /api/stream/overlay`: never the secret or its hash. */
+export interface OverlaySettings {
+  readonly hasLink: boolean;
+  readonly minUsd: number;
+  readonly blocked: readonly string[];
+  readonly paused: boolean;
+}
+
+/** `PUT /api/stream/overlay/settings`: any of these. */
+export interface OverlaySettingsChange {
+  readonly minUsd?: number;
+  readonly blocked?: readonly string[];
+  readonly paused?: boolean;
+}
+
+/** Signed in, the CSRF pair. `404 not_found` while the switch is off. */
+export function getStreamOverlay(csrfToken: string): Promise<OverlaySettings> {
+  return request("/api/stream/overlay", { headers: { "x-dropchad-csrf": csrfToken } });
+}
+
+/** A new overlay link, answered once; the old one stops. `429 rate_limited` past 5 an hour. */
+export function makeOverlayLink(csrfToken: string): Promise<{ link: string }> {
+  return request("/api/stream/overlay", {
+    method: "POST",
+    headers: { "x-dropchad-csrf": csrfToken },
+  });
+}
+
+export function saveOverlaySettings(
+  change: OverlaySettingsChange,
+  csrfToken: string,
+): Promise<OverlaySettings> {
+  return request("/api/stream/overlay/settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json", "x-dropchad-csrf": csrfToken },
+    body: JSON.stringify(change),
+  });
+}
+
+/** Stops the clip playing now on the overlay. */
+export function skipOverlayClip(csrfToken: string): Promise<{ ok: true }> {
+  return request("/api/stream/overlay/skip", {
+    method: "POST",
+    headers: { "x-dropchad-csrf": csrfToken },
+  });
+}
+
+/** Holds or frees the overlay queue. */
+export function pauseOverlay(paused: boolean, csrfToken: string): Promise<{ ok: true }> {
+  return request("/api/stream/overlay/pause", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-dropchad-csrf": csrfToken },
+    body: JSON.stringify({ paused }),
+  });
+}
+
+/** Plays the first voice's sample on the overlay. `404` with no sample, 1 every 10 seconds. */
+export function testOverlay(csrfToken: string): Promise<{ ok: true }> {
+  return request("/api/stream/overlay/test", {
+    method: "POST",
+    headers: { "x-dropchad-csrf": csrfToken },
+  });
+}
+
+/**
+ * The overlay page. No session: the secret of the overlay link is the
+ * key. It goes only in a request body, never in a url; no referrer is sent.
+ */
+export function getOverlayTicket(secret: string): Promise<{ ticket: string }> {
+  return request("/api/overlay/ticket", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ k: secret }),
+    referrerPolicy: "no-referrer",
+  });
+}
+
+/** Marks a clip played for the overlay's streamer, also after a skip. */
+export function markOverlayPlayed(secret: string, drop: string): Promise<{ ok: true }> {
+  return request("/api/overlay/played", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ k: secret, drop }),
+    referrerPolicy: "no-referrer",
+  });
+}
+
+/** The feed, Server Sent Events: the one use ticket only, never the secret. */
+export function overlayLivePath(ticket: string): string {
+  return `/api/overlay/live?t=${encodeURIComponent(ticket)}`;
+}
+
+// ---------------------------------------------------------------------------
+// report a bug or idea
+// ---------------------------------------------------------------------------
+
+export type ReportKind = "bug" | "idea";
+
+/**
+ * `POST /api/report`, signed in with the CSRF pair: the pick, the text and the page path, left
+ * out when there is none. `{ ok: true }`, or an `ApiError` such as `rate_limited`.
+ */
+export function sendReport(
+  report: { readonly kind: ReportKind; readonly text: string; readonly path: string | null },
+  csrfToken: string,
+): Promise<{ ok: true }> {
+  return request("/api/report", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-dropchad-csrf": csrfToken },
+    body: JSON.stringify(
+      report.path === null
+        ? { kind: report.kind, text: report.text }
+        : { kind: report.kind, text: report.text, path: report.path },
+    ),
+  });
 }

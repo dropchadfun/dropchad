@@ -1,6 +1,6 @@
 /**
- * A pasted X profile link counts as the name in drop mode: a
- * tester pasted `x.com/username` and the page refused it. `https://`, `www.`, `mobile.`, an
+ * A pasted X profile link counts as the name in drop mode, so a
+ * pasted `x.com/username` is not refused. `https://`, `www.`, `mobile.`, an
  * `@` and anything after the name are dropped; the usual handle check still runs. The link is
  * cut before the line is split, since `?s=20` holds an `=`, one of the separators.
  */

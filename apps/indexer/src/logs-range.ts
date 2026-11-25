@@ -15,7 +15,8 @@
  *   so the 30,000 limit rules. 15,000 is half of it.
  *
  * With a fixed range Ponder does not retry a refused call and the indexer stops. The log then
- * shows the RPC's own text; the fix is a smaller value here, its own change. A chain not listed
+ * shows the RPC's own text; the fix is a smaller value here, its own change, or a lower
+ * `LOGS_BLOCK_RANGE`, `logsBlockRangeFor` below. A chain not listed
  * here gets `undefined`, and Ponder finds the range from the RPC's errors, as before.
  */
 const RANGES: Readonly<Record<string, number>> = {
@@ -25,4 +26,33 @@ const RANGES: Readonly<Record<string, number>> = {
 
 export function ethGetLogsBlockRangeFor(chainKey: string): number | undefined {
   return RANGES[chainKey];
+}
+
+/** The lowest range the setting may ask for. */
+export const MIN_LOGS_BLOCK_RANGE = 100;
+
+/**
+ * The range for the indexed chain: the fixed value above, or a lower one from
+ * `LOGS_BLOCK_RANGE` for a provider that allows fewer blocks per call. A value
+ * under 100, over the chain's fixed value, or for a chain without one stops the start.
+ */
+export function logsBlockRangeFor(
+  chainKey: string,
+  setting: number | undefined,
+): number | undefined {
+  const fixed = RANGES[chainKey];
+  if (setting === undefined) return fixed;
+  if (fixed === undefined) {
+    throw new Error(
+      `LOGS_BLOCK_RANGE is set, but chain "${chainKey}" has no fixed eth_getLogs range. ` +
+        `Delete the line in apps/indexer/.env.local.`,
+    );
+  }
+  if (setting < MIN_LOGS_BLOCK_RANGE || setting > fixed) {
+    throw new Error(
+      `LOGS_BLOCK_RANGE must be from ${String(MIN_LOGS_BLOCK_RANGE)} to ${String(fixed)} on ` +
+        `"${chainKey}", got ${String(setting)}. Delete the line to use ${String(fixed)}.`,
+    );
+  }
+  return setting;
 }

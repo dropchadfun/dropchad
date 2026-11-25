@@ -47,7 +47,7 @@ export function betaCardCaps(liveKeys: readonly string[]): string[] {
 
 /** Under the `total` tile on step 1 of `/create`, for the given live chains. */
 export function betaNotice(liveKeys: readonly string[]): string {
-  return `dropchad is in beta. each drop has a limit while we grow: ${dropCapWords(liveKeys)}. other tokens have no limit.`;
+  return `dropchad is in beta. each drop has a limit while we grow: ${dropCapWords(liveKeys)}. other tokens on solana have no limit.`;
 }
 
 /** The notice with no api answer. */

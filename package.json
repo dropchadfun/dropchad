@@ -38,6 +38,7 @@
   "overrides": {
     "@giphy/js-analytics": "5.0.0",
     "@giphy/js-types": "5.1.0",
-    "@giphy/js-util": "5.2.0"
+    "@giphy/js-util": "5.2.0",
+    "zod": "4.6.6"
   }
 }

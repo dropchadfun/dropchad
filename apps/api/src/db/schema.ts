@@ -10,6 +10,8 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   bigserial,
+  boolean,
+  customType,
   date,
   index,
   integer,
@@ -307,6 +309,92 @@ export const telegramTrending = pgTable("telegram_trending", {
   lastError: text("last_error"),
 });
 
+/** `BYTEA`, read and written as raw bytes. */
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+  dataType() {
+    return "bytea";
+  },
+});
+
+/** One word of a clip and when it is said, in milliseconds. */
+export interface VoiceWord {
+  readonly w: string;
+  readonly s: number;
+  readonly e: number;
+}
+
+/**
+ * The voice message of a drop, migration 0029. One row per drop.
+ * `audio` and `words` only while `made`; `deleted` and `removed` keep no `text`, `audio` or
+ * `words`.
+ */
+export const voiceClips = pgTable("voice_clips", {
+  dropAddress: text("drop_address")
+    .primaryKey()
+    .references(() => drops.address, { onDelete: "cascade" }),
+  chainKey: text("chain_key").notNull(),
+  xId: text("x_id").notNull(),
+  voiceKey: text("voice_key").notNull(),
+  text: text("text"),
+  state: text("state")
+    .$type<"waiting" | "made" | "failed" | "deleted" | "removed">()
+    .notNull()
+    .default("waiting"),
+  audio: bytea("audio"),
+  words: jsonb("words").$type<VoiceWord[]>(),
+  tries: integer("tries").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  madeAt: timestamp("made_at", { withTimezone: true }),
+  deleteAt: timestamp("delete_at", { withTimezone: true }),
+});
+
+/** One fixed sample per voice, migration 0029. */
+export const voiceSamples = pgTable("voice_samples", {
+  voiceKey: text("voice_key").primaryKey(),
+  voiceId: text("voice_id").notNull(),
+  audio: bytea("audio").notNull(),
+  words: jsonb("words").$type<VoiceWord[]>().notNull(),
+  madeAt: timestamp("made_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Where the overlay's QR card sits. */
+export type StreamQr = "off" | "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+/**
+ * The stream overlay of one streamer, migration 0032. Gone with the
+ * profile. `linkHash` is the SHA-256 of the overlay secret, `NULL` until a link is made; the
+ * secret itself is never stored.
+ */
+export const streamOverlays = pgTable("stream_overlays", {
+  xUserId: text("x_user_id")
+    .primaryKey()
+    .references(() => profiles.xUserId, { onDelete: "cascade" }),
+  linkHash: text("link_hash").unique(),
+  /** Usd, 0 to 10000, as a decimal string. */
+  minUsd: numeric("min_usd").notNull().default("0"),
+  /** X handles, small letters. */
+  blocked: jsonb("blocked").$type<string[]>().notNull().default([]),
+  qr: text("qr").$type<StreamQr>().notNull().default("off"),
+  paused: boolean("paused").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A clip an overlay has played, migration 0032. */
+export const streamPlayed = pgTable(
+  "stream_played",
+  {
+    xUserId: text("x_user_id")
+      .notNull()
+      .references(() => profiles.xUserId, { onDelete: "cascade" }),
+    dropAddress: text("drop_address")
+      .notNull()
+      .references(() => drops.address, { onDelete: "cascade" }),
+    playedAt: timestamp("played_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.xUserId, table.dropAddress] })],
+);
+
 /**
  * The relayer low balance alert. One row per watched chain: `low` after the
  * low message was sent, `ok` after the ok message. No row counts as `ok`. Migration 0022.
@@ -349,6 +437,33 @@ export const adminSnapshots = pgTable(
   },
   (table) => [primaryKey({ columns: [table.chainKey, table.field] })],
 );
+
+/** The logs the head reader kept, above the indexer's block. Migration 0030. */
+export const headLogs = pgTable(
+  "head_logs",
+  {
+    chainKey: text("chain_key").notNull(),
+    blockNumber: bigint("block_number", { mode: "number" }).notNull(),
+    blockHash: text("block_hash").notNull(),
+    txHash: text("tx_hash").notNull(),
+    logIndex: integer("log_index").notNull(),
+    /** Checksummed. */
+    address: text("address").notNull(),
+    eventName: text("event_name").notNull(),
+    /** The decoded fields; whole numbers as decimal strings. */
+    args: jsonb("args").$type<Record<string, unknown>>().notNull(),
+    /** Unix seconds of the block. Migration 0031; `null` on a row from before. */
+    blockTime: bigint("block_time", { mode: "number" }),
+  },
+  (table) => [primaryKey({ columns: [table.chainKey, table.txHash, table.logIndex] })],
+);
+
+/** Per chain, the last block read and the time of the last good round. Migration 0030. */
+export const headReaderCursor = pgTable("head_reader_cursor", {
+  chainKey: text("chain_key").primaryKey(),
+  blockNumber: bigint("block_number", { mode: "number" }).notNull(),
+  readAt: timestamp("read_at", { withTimezone: true }).notNull(),
+});
 
 /**
  * Every transaction either relayer sent. The hash or signature is public. The key is not, and
@@ -502,3 +617,5 @@ export type HandleBindingRow = typeof handleBindings.$inferSelect;
 export type TelegramPostRow = typeof telegramPosts.$inferSelect;
 export type TelegramTrendingRow = typeof telegramTrending.$inferSelect;
 export type RelayerAlertRow = typeof relayerAlerts.$inferSelect;
+export type VoiceClipRow = typeof voiceClips.$inferSelect;
+export type VoiceSampleRow = typeof voiceSamples.$inferSelect;

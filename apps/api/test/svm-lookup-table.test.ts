@@ -598,6 +598,31 @@ describe("a ready table", () => {
     expect(w.svm.tokenAmountOf(ataOf(wallet(0x42)))).toBe(TOKENS);
   });
 
+  it("the copies of a v0 claim are the same v0 bytes, and it pays once", async () => {
+    // The first copy of every send is lost; the second copy, the same bytes, lands.
+    const w = world({ rpc: { loseCopies: 1, heightStep: 10 } });
+    const d = await tokenDrop(w);
+    const before = w.svm.sent.length;
+    await claim(w, d, 0, wallet(0x43));
+    const raw = w.svm.sent.slice(before);
+    expect(raw).toHaveLength(2);
+    expect(new Set(raw.map((bytes) => toHex(bytes))).size).toBe(1);
+    expect(claimTxs(w).map((t) => t.version)).toEqual([0, 0]);
+    expect(w.svm.tokenAmountOf(ataOf(wallet(0x43)))).toBe(TOKENS);
+  });
+
+  it("without the table, the copies are the same legacy bytes", async () => {
+    const w = world({ withTable: false, rpc: { loseCopies: 1, heightStep: 10 } });
+    const d = await tokenDrop(w);
+    const before = w.svm.sent.length;
+    await claim(w, d, 0, wallet(0x44));
+    const raw = w.svm.sent.slice(before);
+    expect(raw).toHaveLength(2);
+    expect(new Set(raw.map((bytes) => toHex(bytes))).size).toBe(1);
+    expect(claimTxs(w).map((t) => t.version)).toEqual(["legacy", "legacy"]);
+    expect(w.svm.tokenAmountOf(ataOf(wallet(0x44)))).toBe(TOKENS);
+  });
+
   it("every other send stays legacy: create, activate, a SOL claim_handle, a claim batch", async () => {
     const w = world();
     await tokenDrop(w);

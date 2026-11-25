@@ -152,10 +152,29 @@ export interface Question {
 }
 
 /**
- * The questions: these words exactly, in this order, no testnet answer.
- * Each answer is short lines, one line each. The chain words name the live chains only.
+ * Pons coins can be dropped now, by `GET /api/chains` listing `pons`
+ * in `launchpads` for `robinhood`. No answer, an older api, `[]` or `null`: off, the safe default.
  */
-export function faqFor(chains: readonly HowChain[]): Question[] {
+export function ponsOnOf(chains: readonly ChainInfo[] | null): boolean {
+  const robinhood = chains?.find((chain) => chain.key === "robinhood");
+  return robinhood?.launchpads?.includes("pons") === true;
+}
+
+/** The Robinhood line, by `ponsOnOf`. */
+const ROBINHOOD_LINE_OFF = "on Robinhood Chain you can drop ETH and USDG";
+const ROBINHOOD_LINE_PONS =
+  "on Robinhood Chain you can drop ETH, USDG, coins launched on pons and a few listed coins";
+
+/**
+ * The questions: these words exactly, in this order, no testnet answer.
+ * Each answer is short lines, one line each. The chain words name the live chains only,
+ * `ponsOn` picks the Robinhood line; off by default.
+ */
+export function faqFor(
+  chains: readonly HowChain[],
+  options: { readonly ponsOn?: boolean } = {},
+): Question[] {
+  const robinhoodLine = options.ponsOn === true ? ROBINHOOD_LINE_PONS : ROBINHOOD_LINE_OFF;
   return [
     {
       q: "what is dropchad",
@@ -178,11 +197,7 @@ export function faqFor(chains: readonly HowChain[]): Question[] {
               "on Solana you can drop SOL, USDC, USDT and most Solana tokens, like memecoins or project tokens",
             ]
           : []),
-        ...(has(chains, "robinhood")
-          ? [
-              "on Robinhood Chain you can drop ETH, USDG and most Robinhood Chain tokens, like memecoins or project tokens",
-            ]
-          : []),
+        ...(has(chains, "robinhood") ? [robinhoodLine] : []),
         "risky tokens, ones that can be frozen or changed later, are refused",
       ],
     },

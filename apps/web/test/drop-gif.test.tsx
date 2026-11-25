@@ -347,7 +347,7 @@ describe("the GIPHY packages GIPHY", () => {
   const json = (path: string) =>
     JSON.parse(readFileSync(path, "utf8")) as Record<string, Record<string, string>>;
 
-  it("are pinned exactly, and the GIPHY packages under them by root overrides", () => {
+  it("are pinned exactly, and the GIPHY packages under them by root overrides, next to zod", () => {
     const web = json(join(WEB, "package.json")).dependencies ?? {};
     expect(web["@giphy/react-components"]).toBe("10.1.2");
     expect(web["@giphy/js-fetch-api"]).toBe("5.8.0");
@@ -356,6 +356,7 @@ describe("the GIPHY packages GIPHY", () => {
       "@giphy/js-analytics": "5.0.0",
       "@giphy/js-types": "5.1.0",
       "@giphy/js-util": "5.2.0",
+      zod: "4.6.6",
     });
   });
 });

@@ -73,6 +73,8 @@ describe("GET /api/chains", () => {
             offBy: null,
             // No token drops on Robinhood yet.
             tokenFeeTiers: null,
+            // no token check in this harness, so not read.
+            launchpads: null,
           },
         ],
       });

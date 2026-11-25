@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { ReportLink } from "@/components/site/ReportBox";
 import { SocialLinks } from "@/components/site/SocialIcons";
 import { WordmarkText } from "@/components/site/Wordmark";
 import { githubUrl, NAME_WARNING, socialLinks, type SocialLink } from "@/lib/social";
@@ -11,6 +12,8 @@ const PAGE_LINKS = [
   { href: "/terms", label: "terms" },
   { href: "/privacy", label: "privacy" },
   { href: "/contact", label: "contact" },
+  // The stream overlay page.
+  { href: "/stream", label: "for streamers" },
 ] as const;
 
 const TEXT_LINK = "interactive type-small flex min-h-11 items-center hover:text-chad-accent";
@@ -40,6 +43,8 @@ export function Footer({ links = socialLinks() }: { links?: readonly SocialLink[
               {link.label}
             </Link>
           ))}
+          {/* the report link, after `contact`, with the page it is on. */}
+          <ReportLink className={TEXT_LINK} />
           <a href={githubUrl()} target="_blank" rel="noopener noreferrer" className={TEXT_LINK}>
             github
           </a>

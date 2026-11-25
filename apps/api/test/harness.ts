@@ -10,12 +10,16 @@ import { createApp, type AppDeps, type SolanaStatus } from "../src/app.js";
 import type { ChainAdapters } from "../src/chain/adapter.js";
 import type { ChainGateway } from "../src/chain/gateway.js";
 import type { SvmReader } from "../src/chain/svm/reader.js";
+import type { EvmTokenChecker } from "../src/chain/evm/token-check.js";
 import type { TokenChecker } from "../src/chain/svm/token-check.js";
 import type { PriceService } from "../src/prices/service.js";
 import { buildBinders } from "../src/binder/binders.js";
-import type { DropEventBus } from "../src/worker/events.js";
+import type { DropEventBus, ReceiverEventBus } from "../src/worker/events.js";
 import { createXClient } from "../src/auth/x-client.js";
 import { loadConfig, type Config } from "../src/config.js";
+import type { VoiceChecker } from "../src/voice-check.js";
+import type { WordList } from "../src/voice-text.js";
+import type { OverlayHub } from "../src/stream-overlay.js";
 import { openAndMigrate, type Database, type DatabaseHandle } from "../src/db/client.js";
 import {
   IndexerUnavailableError,
@@ -81,6 +85,8 @@ export interface IndexerStubOptions {
   nativeWaiting?: readonly NativeWaitingRow[];
   /** Make every call fail the way an indexer that is down does. */
   down?: boolean;
+  /** What `/status` answers: the indexer's newest block. Absent: block 1, now. */
+  status?: { readonly block: number; readonly time: number };
 }
 
 export function createIndexerStub(options: IndexerStubOptions = {}): IndexerClient {
@@ -122,6 +128,10 @@ export function createIndexerStub(options: IndexerStubOptions = {}): IndexerClie
     listNativeWaiting: () =>
       options.down === true ? fail() : Promise.resolve({ rows: options.nativeWaiting ?? [] }),
     isHealthy: () => Promise.resolve(options.down !== true),
+    getStatus: () =>
+      options.down === true
+        ? fail()
+        : Promise.resolve(options.status ?? { block: 1, time: Math.floor(Date.now() / 1000) }),
   };
 }
 
@@ -245,6 +255,8 @@ export interface Harness {
 export async function createHarness(
   options: XStubOptions & {
     indexer?: IndexerStubOptions;
+    /** Wraps the indexer stub, as `index.ts` wraps the real client for the head reader. */
+    wrapIndexer?: (stub: IndexerClient, db: Database) => IndexerClient;
     /** Absent means no relayer key, which is how the read only api runs. */
     writeSide?: WriteSide;
     /**
@@ -265,9 +277,9 @@ export async function createHarness(
      * The Robinhood token check. Absent, as on the live api until `DropFactoryV3` is
      * recorded: `?chain=robinhood` is `400 chain_not_supported`.
      */
-    evmTokenChecker?: TokenChecker;
+    evmTokenChecker?: EvmTokenChecker;
     /** Pass the worker's bus in when a test wants the SSE stream to see real events. */
-    events?: DropEventBus;
+    events?: DropEventBus & ReceiverEventBus;
     /** Override single env values. `{ NODE_ENV: "production" }` is the use today. */
     /** Override or add single env values, as `apps/api/.env` would. */
     env?: Partial<Record<string, string>>;
@@ -282,6 +294,14 @@ export async function createHarness(
     waitingDropsMax?: number;
     /** What the stubbed Kick and Twitch answer. */
     streams?: StreamStubOptions;
+    /** The ai check, a fake in tests. Absent: every voice check is unavailable. */
+    voiceChecker?: VoiceChecker;
+    /** The word list, a fake in tests. Absent: every voice check is unavailable. */
+    voiceWords?: WordList;
+    /** The overlay hub, so a test can set a short heartbeat. */
+    overlayHub?: OverlayHub;
+    /** The report sender, a fake in tests. Absent: `503 report_unavailable`. */
+    report?: (text: string) => Promise<string | null>;
   } = {},
 ): Promise<Harness> {
   const config = loadConfig({ ...TEST_ENV, ...options.env });
@@ -300,7 +320,10 @@ export async function createHarness(
       redirectUri: config.xCallbackUrl,
       fetchImpl: x.fetchImpl,
     }),
-    indexer: createIndexerStub(options.indexer),
+    indexer: (options.wrapIndexer ?? ((stub) => stub))(
+      createIndexerStub(options.indexer),
+      handle.db,
+    ),
     now: () => current,
     events: options.events ?? createDropEventBus(),
     writeSides: options.writeSides ?? wrap(options.writeSide ?? options.writeSideFor?.(handle.db)),
@@ -314,6 +337,10 @@ export async function createHarness(
     binders: buildBinders(config),
     ...(options.randomBlind === undefined ? {} : { randomBlind: options.randomBlind }),
     ...(options.waitingDropsMax === undefined ? {} : { waitingDropsMax: options.waitingDropsMax }),
+    ...(options.voiceChecker === undefined ? {} : { voiceChecker: options.voiceChecker }),
+    ...(options.voiceWords === undefined ? {} : { voiceWords: options.voiceWords }),
+    ...(options.overlayHub === undefined ? {} : { overlayHub: options.overlayHub }),
+    ...(options.report === undefined ? {} : { report: options.report }),
   };
 
   return {

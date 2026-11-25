@@ -12,6 +12,7 @@ import { useSession } from "@/components/site/SessionProvider";
 import { SocialLinks } from "@/components/site/SocialIcons";
 import { Wordmark } from "@/components/site/Wordmark";
 import { useDismiss } from "@/lib/dismiss";
+import { reportHref } from "@/components/site/report";
 import { useExtraNav } from "@/lib/extra-nav";
 import { homeTap } from "@/lib/home";
 import { withExtras } from "@/lib/nav-extra";
@@ -133,6 +134,24 @@ export function Header({
                     className="interactive flex min-h-11 items-center rounded-md px-3 py-2 hover:bg-chad-surface"
                   >
                     your multisends
+                  </Link>
+                  {/* the streamer's own page. */}
+                  <Link
+                    role="menuitem"
+                    href="/stream"
+                    onClick={() => setMenu(false)}
+                    className="interactive flex min-h-11 items-center rounded-md px-3 py-2 hover:bg-chad-surface"
+                  >
+                    stream overlay
+                  </Link>
+                  {/* report a bug or idea, with the page it was on. */}
+                  <Link
+                    role="menuitem"
+                    href={reportHref(pathname)}
+                    onClick={() => setMenu(false)}
+                    className="interactive flex min-h-11 items-center rounded-md px-3 py-2 hover:bg-chad-surface"
+                  >
+                    report a bug or idea
                   </Link>
                   <button
                     role="menuitem"

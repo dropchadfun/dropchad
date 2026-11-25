@@ -8,8 +8,9 @@
  * **Read only.** One balance read per relayer, never a transaction, no key.
  *
  * **Once until topped up.** The state is in `relayer_alerts`, so a restart does not warn again. It
- * changes only after Telegram answers ok: a failed send is tried again at the next check. Here a
- * double message is better than none, the opposite of the channel posts.
+ * changes after Telegram answers ok, or after a send that may have arrived (the rule of
+ * `mayHaveArrived`): that counts as sent. Any other failed send is tried again at the next check.
+ * Here a double message is better than none, the opposite of the channel posts.
  *
  * **The token is in the url.** No line here ever holds the url or an error's message.
  */
@@ -19,7 +20,13 @@ import { eq } from "drizzle-orm";
 import type { Config } from "../config.js";
 import type { Database } from "../db/client.js";
 import { relayerAlerts } from "../db/schema.js";
-import { alertText, alertTitle, readableAmount, sendPrivateAlert } from "./alert-send.js";
+import {
+  alertText,
+  alertTitle,
+  mayHaveArrived,
+  readableAmount,
+  sendPrivateAlert,
+} from "./alert-send.js";
 
 export { ALERT_TIMEOUT_MS } from "./alert-send.js";
 export const CHECK_EVERY_MS = 10 * 60_000;
@@ -179,8 +186,16 @@ export function createRelayerAlert(deps: RelayerAlertDeps): RelayerAlert {
   let timer: ReturnType<typeof setInterval> | null = null;
   let busy = false;
 
-  /** `null` when sent; otherwise a status for the log, never a url. */
-  const send = (text: string) => sendPrivateAlert(deps, text);
+  /**
+   * `null` when sent, or when the send may have arrived: then it counts as sent and the
+   * log says so. Otherwise a status for the log, never a url.
+   */
+  async function send(chainKey: string, kind: "low" | "ok", text: string) {
+    const failed = await sendPrivateAlert(deps, text);
+    if (failed === null || !mayHaveArrived(failed)) return failed;
+    deps.log(`relayer alert ${chainKey}: ${kind} message counted as sent, ${failed}`);
+    return null;
+  }
 
   async function stateOf(chainKey: string): Promise<"ok" | "low"> {
     const [row] = await db
@@ -218,7 +233,7 @@ export function createRelayerAlert(deps: RelayerAlertDeps): RelayerAlert {
     const state = await stateOf(relayer.chainKey);
     if (state === "ok") {
       if (balance >= relayer.limit) return "ok";
-      const failed = await send(lowMessage(relayer, balance));
+      const failed = await send(relayer.chainKey, "low", lowMessage(relayer, balance));
       if (failed !== null) {
         deps.log(`relayer alert ${relayer.chainKey}: low message not sent, ${failed}`);
         return "send-failed";
@@ -229,7 +244,7 @@ export function createRelayerAlert(deps: RelayerAlertDeps): RelayerAlert {
     }
     // Low: ok again only at the limit times 1.2, so a balance near the limit does not flap.
     if (balance * 5n < relayer.limit * 6n) return "low";
-    const failed = await send(okMessage(relayer, balance));
+    const failed = await send(relayer.chainKey, "ok", okMessage(relayer, balance));
     if (failed !== null) {
       deps.log(`relayer alert ${relayer.chainKey}: ok message not sent, ${failed}`);
       return "send-failed";

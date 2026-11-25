@@ -73,6 +73,7 @@ import {
 } from "../chain/svm/relayer.js";
 import { TransactionTooLargeError } from "../chain/svm/transaction.js";
 import { enqueueTelegramPost } from "../telegram/sender.js";
+import { runVoiceMake, startVoiceClip, type VoiceMakeSettings } from "../voice-make.js";
 import type { Binders } from "../binder/binders.js";
 import { FUNDING_CHECK_WAITS } from "../config.js";
 import type { Database } from "../db/client.js";
@@ -146,6 +147,11 @@ export interface WorkerDeps {
    * worker signs at each send. Absent: a v2 binding waits, `bound`, with the reason.
    */
   readonly binders?: Binders | undefined;
+  /**
+   * The voice switch, the voices, the daily limit and the
+   * ElevenLabs client for `voice_make`. Absent is the same as the switch off.
+   */
+  readonly voice?: VoiceMakeSettings | undefined;
 }
 
 export interface Worker {
@@ -543,6 +549,10 @@ export function createWorker(deps: WorkerDeps): Worker {
     // one channel post per handle drop, never a multisend. Only a row here, no call.
     if (deps.telegramPosts === true && row.mode === "handle") {
       await enqueueTelegramPost(db, row.address, now);
+    }
+    // A waiting voice row gets its delete time and one voice_make job.
+    if (await startVoiceClip(db, row.address, secondsToDate(claimDeadline))) {
+      await enqueueJob(db, { dropAddress: row.address, kind: "voice_make", runAfter: now });
     }
     events.emit({
       type: "activated",
@@ -1258,6 +1268,11 @@ export function createWorker(deps: WorkerDeps): Worker {
       return;
     }
 
+    // The voice clip needs no chain, so it runs before the relayer check.
+    if (job.kind === "voice_make") {
+      return voiceMake(job);
+    }
+
     const chain = chains.get(row.chainKey);
     if (chain === undefined) {
       // This process has no relayer for that chain right now: the key is not in this .env, or
@@ -1291,6 +1306,49 @@ export function createWorker(deps: WorkerDeps): Worker {
           now: deps.now(),
         });
     }
+  }
+
+  /**
+   * One try of the voice clip, then done or due again after its wait. A thrown
+   * error, such as a database error, can hold the voice text in its query values, so it is
+   * replaced by a plain one before the normal error path logs and stores it.
+   */
+  async function voiceMake(job: DropJobRow): Promise<void> {
+    const now = deps.now();
+    let outcome;
+    let receivers: string[] = [];
+    try {
+      outcome = await runVoiceMake({
+        db,
+        dropAddress: job.dropAddress,
+        now,
+        settings: deps.voice,
+      });
+      if (outcome.kind === "made") {
+        receivers = await receiverIdsOf(job.dropAddress);
+      }
+    } catch {
+      throw new Error("voice_make failed");
+    }
+    if (outcome.kind === "again") {
+      await rescheduleJob(db, { id: job.id, runAfter: outcome.runAfter, now, countAttempt: true });
+    } else {
+      await completeJob(db, job.id, now);
+    }
+    // One `voice_made`, keyed on the bus by each receiver's X id.
+    if (outcome.kind === "made") {
+      events.emit({ type: "voice_made", drop: job.dropAddress, receivers });
+    }
+  }
+
+  /** The X ids of a drop's handle leaves, each once, in leaf order. */
+  async function receiverIdsOf(dropAddress: string): Promise<string[]> {
+    const rows = await db
+      .select({ xUserId: dropHandleLeaves.xUserId })
+      .from(dropHandleLeaves)
+      .where(eq(dropHandleLeaves.dropAddress, dropAddress))
+      .orderBy(asc(dropHandleLeaves.leafIndex));
+    return [...new Set(rows.map((row) => row.xUserId))];
   }
 
   /** A job that threw: one attempt more and a backoff, or failed for good after the last. */

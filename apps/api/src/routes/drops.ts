@@ -58,6 +58,9 @@ import { createPauseReader, createsSwitchOff, type PauseReader } from "../drops/
 import { DropTooBigError } from "../drops/drop-cap.js";
 import { fedFor, paidIndexesOf } from "../drops/fed.js";
 import { giphyBody, giphyOf } from "../drops/giphy.js";
+import { parseVoiceInput, runVoiceTextCheck, type VoiceInput } from "../voice-gate.js";
+import { readVoiceAudio, voiceAnswersFor, voiceFlagsFor } from "../voice-read.js";
+import { voiceAudioType } from "../voice-samples.js";
 import { chainNeverLive, chainRefundedSome, isNeverLive } from "../drops/hidden.js";
 import { multisendReceivers } from "../drops/receivers.js";
 import { boardProfile, type BoardProfile } from "../boards/compute.js";
@@ -201,11 +204,17 @@ const createBody = z
     giphy: giphyBody.optional(),
     /** No picture link is taken any more, any value. */
     memeImageUrl: z.never().optional(),
+    /** A handle drop's voice, `{ key, text }`, checked below with the config. */
+    voice: z.unknown().optional(),
   })
   .superRefine((body, ctx) => {
     // A multisend has no title field and no GIF.
     if (body.mode === "address" && body.giphy !== undefined) {
       ctx.addIssue({ code: "custom", path: ["giphy"], message: "a multisend takes no GIF" });
+    }
+    // A voice on handle drops only.
+    if (body.mode === "address" && body.voice !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["voice"], message: "a multisend takes no voice" });
     }
     // A drop is one mode. Each mode takes its own list and never the other.
     if (body.mode === "address" && (body.receivers === undefined || body.handles !== undefined)) {
@@ -393,6 +402,31 @@ export function createDropRoutes(pauses: PauseReader = createPauseReader()): Hon
       );
     }
 
+    // The voice with the other body checks. The switch off takes none.
+    let voice: VoiceInput | undefined;
+    if (parsed.data.voice !== undefined) {
+      const input =
+        deps.config.VOICE_DROPS === "on"
+          ? parseVoiceInput(parsed.data.voice, deps.config.voices)
+          : null;
+      if (input === null) {
+        return c.json(
+          {
+            error: "invalid_body",
+            issues: [
+              {
+                path: "voice",
+                message:
+                  deps.config.VOICE_DROPS === "on" ? "a voice is { key, text }" : "no voice now",
+              },
+            ],
+          },
+          400,
+        );
+      }
+      voice = input;
+    }
+
     // Which chain. Absent means the default, which is the EVM chain when one is configured.
     const chainKey = parsed.data.chain ?? deps.writeSides.defaultKey;
     const chain: ChainAdapter | undefined = deps.writeSides.get(chainKey);
@@ -444,6 +478,14 @@ export function createDropRoutes(pauses: PauseReader = createPauseReader()): Hon
       );
     }
 
+    // The text check after the body checks, before the X lookup, the token
+    // check and the on chain create. A refused text refuses the whole create.
+    if (voice !== undefined) {
+      const verdict = await runVoiceTextCheck(voice.text, deps.voiceWords, deps.voiceChecker);
+      if (verdict === "refused") return c.json({ error: "voice_text_refused" }, 400);
+      if (verdict === "unavailable") return c.json({ error: "voice_check_unavailable" }, 503);
+    }
+
     try {
       const created = await createDrop(
         {
@@ -489,6 +531,7 @@ export function createDropRoutes(pauses: PauseReader = createPauseReader()): Hon
           refundRecipient: parsed.data.refundRecipient,
           title: parsed.data.title,
           giphy: parsed.data.giphy,
+          voice,
           asset,
         },
       );
@@ -646,6 +689,24 @@ export function createDropRoutes(pauses: PauseReader = createPauseReader()): Hon
   });
 
   /**
+   * `GET /api/drops/:address/voice`: the audio bytes of a made clip that is
+   * not past its `delete_at`, else `404 not_found`. No sign in, 60 a minute per ip.
+   */
+  routes.get("/:address/voice", rateLimit({ limit: 60, windowSeconds: 60 }), async (c) => {
+    const parsed = addressParam.safeParse({ address: c.req.param("address") });
+    if (!parsed.success) return c.json({ error: "invalid_address" }, 400);
+    const { db, config, now } = c.var.deps;
+    const audio = await readVoiceAudio(db, parsed.data.address, now());
+    if (audio === null) return c.json({ error: "not_found" }, 404);
+    return c.body(new Uint8Array(audio), 200, {
+      "content-type": voiceAudioType(config.VOICE_OUTPUT_FORMAT),
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "cache-control": "public, max-age=60",
+    });
+  });
+
+  /**
    * One drop, from both sides, **always labelled**.
    *
    * `chain` is what the indexer saw happen. It is the source of truth.
@@ -720,6 +781,18 @@ export function createDropRoutes(pauses: PauseReader = createPauseReader()): Hon
       ours === undefined || ours.mode === "handle"
         ? null
         : multisendReceivers(ours.manifestJson, yours ? "all" : paidIndexesOf(chain["data"]));
+    // Waiting, made, or null; never the audio, which has its own route.
+    const voice =
+      ours === undefined
+        ? null
+        : ((
+            await voiceAnswersFor(
+              c.var.deps.db,
+              [ours.address],
+              c.var.deps.config.voices,
+              c.var.deps.now(),
+            )
+          ).get(ours.address) ?? null);
     // The manifest link only where the manifest answers.
     const manifestUrl =
       ours === undefined || (ours.mode !== "handle" && !yours)
@@ -766,6 +839,8 @@ export function createDropRoutes(pauses: PauseReader = createPauseReader()): Hon
                 title: ours.title,
                 // The id and the kind only; the browser fetches the GIF.
                 giphy: giphyOf(ours),
+                // The voice message, waiting, made or null.
+                voice,
                 createTxHash: ours.createTxHash,
                 activateTxHash: ours.activateTxHash,
                 lastTxHash: ours.lastTxHash,
@@ -947,8 +1022,16 @@ async function ownCardsFor(
     .from(profiles)
     .where(inArray(profiles.xUserId, [...new Set(rows.map((row) => row.xUserId))]));
   const byId = new Map(people.map((person) => [person.xUserId, boardProfile(person)] as const));
+  // A yes or no per drop, never the voice text.
+  const voiced = await voiceFlagsFor(
+    db,
+    rows.map((row) => row.address),
+    c.var.deps.now(),
+  );
 
-  for (const row of rows) out.set(row.address, ownDropCard(row, byId.get(row.xUserId) ?? null));
+  for (const row of rows) {
+    out.set(row.address, ownDropCard(row, byId.get(row.xUserId) ?? null, voiced.has(row.address)));
+  }
   return out;
 }
 

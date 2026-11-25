@@ -21,6 +21,8 @@ export interface Launchpad {
 
 export const LAUNCHPADS: readonly Launchpad[] = [
   { id: "pump.fun", name: "pump.fun", logo: null, on: false },
+  // The api sets `pons` when a Pons adapter accepted the token. Off.
+  { id: "pons", name: "pons", logo: null, on: false },
 ];
 
 /** The launchpad with this id that is turned on, or `undefined`. `list` is for tests. */

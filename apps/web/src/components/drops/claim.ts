@@ -5,7 +5,7 @@
  * No wallet connect and no wallet library: the receiver signs in with X,
  * pastes an address, sees it large on the confirm screen, and the api binds it.
  */
-import type { DropDetail, TokenInfo } from "@/lib/api";
+import type { DropDetail, TokenInfo, VoiceAnswer } from "@/lib/api";
 import { isAddressFor, type ChainFamily } from "@/lib/chains";
 import { exactAmount, shortAddress } from "@/lib/format";
 import type { Giphy } from "@/lib/giphy";
@@ -28,6 +28,8 @@ export interface ClaimItem {
   readonly title: string | null;
   /** The drop's GIF for the open drop card; absent from an older api. */
   readonly giphy?: Giphy | null;
+  /** The voice message; `null` without one, absent from an older api. */
+  readonly voice?: VoiceAnswer | null;
   readonly sender: {
     readonly handle: string;
     readonly displayName: string;

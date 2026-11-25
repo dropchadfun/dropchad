@@ -24,8 +24,10 @@ import type { DropJobRow } from "../db/schema.js";
 /**
  * The steps a drop goes through after it is created. `settle` is the fourth, Solana only: after
  * the deadline the relayer refunds or cancels, then closes.
+ * `voice_make` makes the voice clip once the drop is live.
  */
-export type JobKind = "watch_funding" | "activate" | "pay" | "settle" | "claim_handles";
+export type JobKind =
+  "watch_funding" | "activate" | "pay" | "settle" | "claim_handles" | "voice_make";
 
 /**
  * Attempts before a job is given up on.

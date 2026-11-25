@@ -74,6 +74,106 @@ describe("the login comes back to /create", () => {
   });
 });
 
+describe("the chat link prefill comes back", () => {
+  it("next=/create?to=<handle>&voice=1 lands on /create with the prefill", async () => {
+    expect(await loginWith("/create?to=alice&voice=1")).toBe(
+      "http://localhost:3000/create?to=alice&voice=1&login=ok",
+    );
+    expect(await loginWith("/create?to=Al_ce99&voice=1")).toBe(
+      "http://localhost:3000/create?to=Al_ce99&voice=1&login=ok",
+    );
+    expect(await loginWith("/create?to=abcdefghijklmno&voice=1")).toBe(
+      "http://localhost:3000/create?to=abcdefghijklmno&voice=1&login=ok",
+    );
+  });
+
+  const PLAIN = [
+    "/create?to=",
+    "/create?to=&voice=1",
+    "/create?to=a-b&voice=1",
+    "/create?to=al.ce&voice=1",
+    "/create?to=@alice&voice=1",
+    "/create?to=abcdefghijklmnop&voice=1",
+    "/create?to=<b>&voice=1",
+    "/create?to=//evil.example&voice=1",
+    "/create?to=alice",
+    "/create?to=alice&voice=0",
+    "/create?to=alice&voice=1&x=1",
+    "/create?to=alice&voice=1&next=//evil.example",
+    "/create?to=alice&voice=1#x",
+    "/create?to=alice&mode=multisend",
+  ];
+  for (const next of PLAIN) {
+    it(`next=${JSON.stringify(next)} lands on plain /create`, async () => {
+      expect(await loginWith(next)).toBe("http://localhost:3000/create?login=ok");
+    });
+  }
+
+  const OUTSIDE = [
+    "https://evil.example/create?to=alice&voice=1",
+    "//evil.example/create?to=alice&voice=1",
+    "/\\evil.example/create?to=alice&voice=1",
+    "/created?to=alice&voice=1",
+    "/create/?to=alice&voice=1",
+  ];
+  for (const next of OUTSIDE) {
+    it(`next=${JSON.stringify(next)} is still refused, to /`, async () => {
+      expect(await loginWith(next)).toBe("http://localhost:3000/?login=ok");
+    });
+  }
+});
+
+describe("the stream page and the report page come back", () => {
+  it("next=/stream lands on /stream", async () => {
+    expect(await loginWith("/stream")).toBe("http://localhost:3000/stream?login=ok");
+  });
+
+  it("next=/report lands on /report, with from when it is a site path written the page's way", async () => {
+    expect(await loginWith("/report")).toBe("http://localhost:3000/report?login=ok");
+    expect(await loginWith("/report?from=%2Fstream")).toBe(
+      "http://localhost:3000/report?from=%2Fstream&login=ok",
+    );
+    expect(await loginWith("/report?from=%2Fd%2F0xabc")).toBe(
+      "http://localhost:3000/report?from=%2Fd%2F0xabc&login=ok",
+    );
+  });
+
+  const REPORT_ONLY = [
+    "/report?",
+    "/report?from=",
+    "/report?from=stream",
+    "/report?from=/stream",
+    "/report?from=%2Fa%20b",
+    "/report?from=%2Fa%3Fb",
+    "/report?from=%2Fa%23b",
+    "/report?from=%ZZ",
+    `/report?from=%2F${"a".repeat(200)}`,
+    "/report?from=%2Fstream&x=1",
+    "/report?x=1",
+    "/report?from=%2Fstream#x",
+  ];
+  for (const next of REPORT_ONLY) {
+    it(`next=${JSON.stringify(next)} lands on plain /report`, async () => {
+      expect(await loginWith(next)).toBe("http://localhost:3000/report?login=ok");
+    });
+  }
+
+  const OUTSIDE = [
+    "/stream?x=1",
+    "/stream/",
+    "/streams",
+    "/reports",
+    "/report/x",
+    "//evil.example/report",
+    "https://evil.example/stream",
+  ];
+  for (const next of OUTSIDE) {
+    it(`next=${JSON.stringify(next)} is refused: the front page`, async () => {
+      expect(await loginWith(next)).toBe("http://localhost:3000/?login=ok");
+    });
+  }
+});
+
 describe("anything else falls back to the front page", () => {
   const BAD = [
     "//evil.example/claim",

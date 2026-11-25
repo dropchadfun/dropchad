@@ -25,6 +25,7 @@ import {
 import { ClaimAddress } from "@/components/drops/ClaimAddress";
 import { readClaimWallet, saveClaimWallet } from "@/components/drops/kept-address";
 import { DropGif } from "@/components/drops/DropGif";
+import { VoicePlayer } from "@/components/drops/VoicePlayer";
 import { Avatar } from "@/components/site/Avatar";
 import { Empty } from "@/components/site/Empty";
 import { DISPLAY_FIT_STEPS, FitNumber } from "@/components/site/FitNumber";
@@ -32,7 +33,7 @@ import { QuickTokenLogo } from "@/components/site/QuickTokenLogo";
 import { Skeleton } from "@/components/site/Skeleton";
 import { ROW_LOGO, RowAmount, Ticker } from "@/components/site/Ticker";
 import { Input } from "@/components/ui/input";
-import { openLive } from "@/lib/api";
+import { dropVoiceAudioPath, openLive } from "@/lib/api";
 import { familyOf, txUrl } from "@/lib/chains";
 import { ExtraClaims } from "@/lib/extra-claims";
 import { formatAmount, listAmount } from "@/lib/format";
@@ -345,6 +346,12 @@ function Detail({
             </p>
           </div>
         </div>
+        {/* The voice message under the sender row, never in the list rows. */}
+        <VoicePlayer
+          answer={item.voice ?? null}
+          audioUrl={dropVoiceAudioPath(item.drop)}
+          address={item.drop}
+        />
         <FitNumber
           value={formatAmount(item.amount, item.decimals)}
           steps={DISPLAY_FIT_STEPS}

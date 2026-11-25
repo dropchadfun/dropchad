@@ -2,8 +2,9 @@
  * The relayer low balance alert: each relayer's coin checked every 10
  * minutes; one low message below the limit, one ok message at the limit times 1.2, nothing in
  * between; the state in `relayer_alerts`, so a restart does not warn again; the state changes
- * only after Telegram answers ok, a failed send is tried again; a failed read changes nothing;
- * plain text to the private chat, the token never in a log.
+ * after Telegram answers ok or a send that may have arrived, any other failed send is
+ * tried again; a failed read changes nothing; plain text to the private chat, the token never in
+ * a log.
  */
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -69,6 +70,13 @@ const timeout = () => () =>
       name: "TimeoutError",
     }),
   );
+const reset = () => () => {
+  const error = new TypeError("fetch failed");
+  (error as { cause?: unknown }).cause = Object.assign(new Error("socket hang up"), {
+    code: "ECONNRESET",
+  });
+  return Promise.reject(error);
+};
 
 const fakeFetch = (url: string | URL | Request, init?: RequestInit) => {
   const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
@@ -161,7 +169,7 @@ describe("the messages", () => {
     expect(okMessage(SOLANA, 0n)).toContain("\nBalance 0 SOL\n");
   });
 
-  it("the old live test balance reads as 1.94 SOL, never base units", () => {
+  it("a balance of 1942815160 lamports reads as 1.94 SOL, never base units", () => {
     expect(okMessage(SOLANA, 1_942_815_160n)).toContain("\nBalance 1.94 SOL\n");
     expect(lowMessage(SOLANA, 1_942_815_160n)).not.toContain("1942815160");
   });
@@ -290,15 +298,64 @@ describe("the check", () => {
   it("a failed low message changes nothing and is sent again at the next check", async () => {
     balances[SOLANA.chainKey] = 310_000_000n;
     const a = alert();
-    for (const failure of [answer(500, { ok: false }), refused(), timeout(), answer(429, {})]) {
+    for (const failure of [answer(500, { ok: false }), refused(), answer(429, {})]) {
       answers.push(failure);
       expect(await resultOf(a)).toBe("send-failed");
       expect(await stateOf()).toBe("ok");
     }
     answers.push(ok());
     expect(await resultOf(a)).toBe("sent-low");
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(4);
     expect(await stateOf()).toBe("low");
+  });
+
+  it("a low message that may have arrived counts as sent: low, not sent again", async () => {
+    for (const [failure, status] of [
+      [timeout(), "timeout"],
+      [reset(), "network ECONNRESET"],
+    ] as const) {
+      handle = await openAndMigrate("memory://");
+      calls = [];
+      logs = [];
+      balances[SOLANA.chainKey] = 310_000_000n;
+      const a = alert();
+      answers.push(failure);
+      expect(await resultOf(a)).toBe("sent-low");
+      expect(await stateOf()).toBe("low");
+      expect(logs).toContain(`relayer alert solana-devnet: low message counted as sent, ${status}`);
+      expect(await resultOf(a)).toBe("low");
+      expect(calls).toHaveLength(1);
+    }
+  });
+
+  it("an ok message that times out counts as sent: ok, not sent again", async () => {
+    const a = alert();
+    balances[SOLANA.chainKey] = 310_000_000n;
+    answers.push(ok());
+    await a.check();
+    balances[SOLANA.chainKey] = 2n * SOL;
+    answers.push(timeout());
+    expect(await resultOf(a)).toBe("sent-ok");
+    expect(await stateOf()).toBe("ok");
+    expect(logs).toContain("relayer alert solana-devnet: ok message counted as sent, timeout");
+    expect(await resultOf(a)).toBe("ok");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("an ok message refused or answered 500 stays low and is sent again", async () => {
+    const a = alert();
+    balances[SOLANA.chainKey] = 310_000_000n;
+    answers.push(ok());
+    await a.check();
+    balances[SOLANA.chainKey] = 2n * SOL;
+    for (const failure of [refused(), answer(500, { ok: false })]) {
+      answers.push(failure);
+      expect(await resultOf(a)).toBe("send-failed");
+      expect(await stateOf()).toBe("low");
+    }
+    answers.push(ok());
+    expect(await resultOf(a)).toBe("sent-ok");
+    expect(calls).toHaveLength(4);
   });
 
   it("an answer that says not ok is a failed send", async () => {

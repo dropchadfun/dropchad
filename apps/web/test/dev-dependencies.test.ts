@@ -2,7 +2,7 @@
  * `shadcn` is a command line tool for adding components, never code the site runs. It belongs in
  * `devDependencies`, pinned exact. Its own packages,
  * among them `proxy-addr`, the one critical audit alert, are then dev only and leave
- * `npm audit --omit=dev`.
+ * `npm audit --omit=dev`. From 4.23.0 on `shadcn` no longer pulls `proxy-addr` in at all.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -24,19 +24,20 @@ const lock = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8")) a
 };
 
 describe("shadcn is a dev dependency", () => {
-  it("is in devDependencies, exactly 4.21.0, and not in dependencies", () => {
+  it("is in devDependencies, exactly 4.23.0, and not in dependencies", () => {
     expect(web.dependencies?.["shadcn"]).toBeUndefined();
-    expect(web.devDependencies?.["shadcn"]).toBe("4.21.0");
+    expect(web.devDependencies?.["shadcn"]).toBe("4.23.0");
   });
 
   it("is a dev package in the lockfile, at the same version", () => {
-    expect(lock.packages["apps/web"]?.devDependencies?.["shadcn"]).toBe("4.21.0");
+    expect(lock.packages["apps/web"]?.devDependencies?.["shadcn"]).toBe("4.23.0");
     expect(lock.packages["apps/web"]?.dependencies?.["shadcn"]).toBeUndefined();
-    expect(lock.packages["node_modules/shadcn"]?.version).toBe("4.21.0");
+    expect(lock.packages["node_modules/shadcn"]?.version).toBe("4.23.0");
     expect(lock.packages["node_modules/shadcn"]?.dev).toBe(true);
   });
 
-  it("takes proxy-addr, the critical audit alert, out of the production packages", () => {
-    expect(lock.packages["node_modules/proxy-addr"]?.dev).toBe(true);
+  it("keeps proxy-addr, the critical audit alert, out of the production packages", () => {
+    const proxyAddr = lock.packages["node_modules/proxy-addr"];
+    expect(proxyAddr === undefined || proxyAddr.dev === true).toBe(true);
   });
 });

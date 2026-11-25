@@ -13,6 +13,11 @@ import { parseAmount } from "@/lib/format";
 /** X's own rule: 1 to 15 letters, digits or underscores. */
 const X_HANDLE = /^[A-Za-z0-9_]{1,15}$/;
 
+/** A bare X handle, no `@`: the shape above. */
+export function isXHandle(text: string): boolean {
+  return X_HANDLE.test(text);
+}
+
 /**
  * A pasted profile link at the start of a line: `x.com/name`
  * or `twitter.com/name`, with or without `https://`, `www.` or `mobile.`, an `@` before the name,

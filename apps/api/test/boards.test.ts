@@ -9,7 +9,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { dropHandleLeaves, drops, handleBindings, profiles } from "../src/db/schema.js";
+import { dropHandleLeaves, drops, handleBindings, profiles, voiceClips } from "../src/db/schema.js";
 import { createHarness, type Harness } from "./harness.js";
 
 let harness: Harness;
@@ -584,7 +584,16 @@ describe("GET /api/users/:handle received", () => {
     const body = (await response.json()) as { received: { items: Record<string, unknown>[] } };
     for (const item of body.received.items) {
       expect(Object.keys(item).sort()).toEqual(
-        ["address", "amount", "chainKey", "createdAt", "sender", "title", "token"].sort(),
+        [
+          "address",
+          "amount",
+          "chainKey",
+          "createdAt",
+          "hasVoice",
+          "sender",
+          "title",
+          "token",
+        ].sort(),
       );
     }
     const text = JSON.stringify(body.received);
@@ -603,6 +612,33 @@ describe("GET /api/users/:handle received", () => {
       state: "paid",
     });
     expect(await received("frank")).toEqual({ available: true, items: [] });
+  });
+
+  it("each received drop carries hasVoice, true or false, never the voice text", async () => {
+    await harness.deps.db.insert(voiceClips).values({
+      dropAddress: addr(0x101),
+      chainKey: "robinhood-testnet",
+      xId: "1",
+      voiceKey: "robot",
+      text: "gm receiver",
+      state: "waiting",
+      audio: null,
+      words: null,
+      tries: 0,
+      createdAt: NOW,
+      madeAt: null,
+      deleteAt: new Date(NOW.getTime() + 3 * DAY * 1000),
+    });
+    const response = await harness.app.request("/api/users/eve");
+    const text = await response.text();
+    const body = JSON.parse(text) as { received: Received };
+    if (!body.received.available) throw new Error("received unavailable");
+    const byAddress = new Map(
+      body.received.items.map((item) => [item.address, (item as { hasVoice?: unknown }).hasVoice]),
+    );
+    expect(byAddress.get(addr(0x101))).toBe(true);
+    expect(byAddress.get(addr(0x102))).toBe(false);
+    expect(text).not.toContain("gm receiver");
   });
 
   it("an empty list for a profile that received nothing", async () => {

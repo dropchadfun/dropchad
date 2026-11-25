@@ -20,7 +20,7 @@ const BETA_LINES = [
 ];
 const CAPS_LINES = [
   "in the beta one drop can hold at most 2 SOL, 200 USDC, 200 USDT or 200 USD1 on solana.",
-  "other tokens have no value cap.",
+  "other tokens on solana have no value cap.",
   "a drop over the cap is refused when you make it.",
 ];
 

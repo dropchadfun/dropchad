@@ -89,7 +89,7 @@ describe("one rule for the cap words, the beta card and /how", () => {
     expect(dropCapWords(liveMainnetKeys(chains, NO_API_VIEW))).toBe(SOLANA_ALONE);
     expect(dropCapWords(liveMainnetKeys(chains, LISTED))).toBe(BOTH);
     expect(betaNotice(liveMainnetKeys(chains, LISTED))).toBe(
-      `dropchad is in beta. each drop has a limit while we grow: ${BOTH}. other tokens have no limit.`,
+      `dropchad is in beta. each drop has a limit while we grow: ${BOTH}. other tokens on solana have no limit.`,
     );
   });
 

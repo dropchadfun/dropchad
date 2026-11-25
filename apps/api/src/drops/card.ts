@@ -34,9 +34,15 @@ export interface OwnDropCard {
   readonly createdAt: string;
   /** Always `null` for a multisend: no api door names its sender. */
   readonly creator: BoardProfile | null;
+  /** A voice to show, yes or no. Never the text, the name or the audio. */
+  readonly hasVoice: boolean;
 }
 
-export function ownDropCard(row: DropRow, creator: BoardProfile | null): OwnDropCard {
+export function ownDropCard(
+  row: DropRow,
+  creator: BoardProfile | null,
+  hasVoice = false,
+): OwnDropCard {
   return {
     address: row.address,
     chainId: row.chainId,
@@ -55,5 +61,6 @@ export function ownDropCard(row: DropRow, creator: BoardProfile | null): OwnDrop
     fundingDeadline: row.fundingDeadline.toString(),
     createdAt: row.createdAt.toISOString(),
     creator: row.mode === "handle" ? creator : null,
+    hasVoice,
   };
 }

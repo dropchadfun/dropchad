@@ -62,7 +62,14 @@ import type { AppEnv } from "../app.js";
  */
 const EVM_DROP = /^0x[0-9a-fA-F]{40}$/;
 const SOLANA_DROP = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const EXACT_NEXT = new Set(["/claim", "/create", "/create?mode=multisend"]);
+const EXACT_NEXT = new Set([
+  "/claim",
+  "/create",
+  "/create?mode=multisend",
+  // The stream overlay page and the report page.
+  "/stream",
+  "/report",
+]);
 
 /**
  * Login return rules added by code at start, never by env: an optional part adds its own pages.
@@ -81,8 +88,40 @@ export function addNextPathRule(rule: (raw: string) => boolean): () => void {
   };
 }
 
+/**
+ * The chat link prefill: exactly this form, the X handle shape.
+ * Any other `next` that starts with `/create?to=` returns to plain `/create`.
+ */
+const CREATE_PREFILL = /^\/create\?to=[A-Za-z0-9_]{1,15}&voice=1$/;
+const CREATE_PREFILL_START = "/create?to=";
+
+/**
+ * The report page: exactly `/report?from=<path>`, the path percent
+ * encoded the one way the page writes it, `encodeURIComponent`, and decoded a site path of item
+ * 4. Any other `next` that starts with `/report?` returns to plain `/report`.
+ */
+const REPORT_START = "/report?";
+const REPORT_FROM = "/report?from=";
+const SITE_PATH = /^\/[^\s?#]{0,199}$/;
+
+function reportNext(raw: string): string {
+  if (!raw.startsWith(REPORT_FROM)) return "/report";
+  const encoded = raw.slice(REPORT_FROM.length);
+  let path: string;
+  try {
+    path = decodeURIComponent(encoded);
+  } catch {
+    return "/report";
+  }
+  return SITE_PATH.test(path) && encodeURIComponent(path) === encoded ? raw : "/report";
+}
+
 export function safeNextPath(raw: string | undefined): string | null {
   if (raw !== undefined && EXACT_NEXT.has(raw)) return raw;
+  if (raw !== undefined && raw.startsWith(CREATE_PREFILL_START)) {
+    return CREATE_PREFILL.test(raw) ? raw : "/create";
+  }
+  if (raw !== undefined && raw.startsWith(REPORT_START)) return reportNext(raw);
   if (
     raw !== undefined &&
     PLAIN_PATH.test(raw) &&

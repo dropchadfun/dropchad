@@ -6,6 +6,7 @@
 import { ApiError } from "@/lib/api";
 import { formatAmount, roundUpSignificant } from "@/lib/format";
 import { CLOSED_TESTNET_TEXT, oneChainPauseText, pauseChainName } from "@/lib/pause";
+import { VOICE_LINES } from "@/lib/voice";
 
 /** The closed testnet text is calm, grey; every other create line is an error. */
 export function errorTone(text: string): "calm" | "error" {
@@ -45,6 +46,11 @@ export function explain(
       const message = (body as { message?: string } | null)?.message;
       return message ?? "the receiver list was refused. check the lines.";
     }
+    // The create runs the voice check too, with the same two lines.
+    case "voice_text_refused":
+      return VOICE_LINES.refused;
+    case "voice_check_unavailable":
+      return VOICE_LINES.down;
     case "rate_limited":
       return "five drops an hour is the limit. give it a bit.";
     case "too_many_waiting": {

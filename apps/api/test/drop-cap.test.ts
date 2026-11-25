@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getChain } from "@dropchad/chains";
-import { getAddress, type Hex } from "viem";
+import { getAddress, zeroAddress, type Hex } from "viem";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { adaptersFrom, singleAdapter, type ChainAdapter } from "../src/chain/adapter.js";
@@ -136,7 +136,9 @@ function reads(): Erc20Reads {
     name: (token) => Promise.resolve(isTusdc(token) ? "Test USDC" : "Other Coin"),
     symbol: (token) => Promise.resolve(isTusdc(token) ? "tUSDC" : "OTHER"),
     allowedToken: (token) => Promise.resolve([TUSDC, OTHER].includes(getAddress(token))),
-    fromLaunchpad: () => Promise.resolve(false),
+    allowedTokenFactory: () => Promise.resolve(false),
+    tokenFactoryAdapter: () => Promise.resolve(zeroAddress),
+    isTokenFromFactory: () => Promise.resolve(false),
   };
 }
 

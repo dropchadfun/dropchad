@@ -17,12 +17,16 @@ import { createXClient } from "./auth/x-client.js";
 import { getProgramChain } from "./chain/svm/write-side.js";
 import { configPda } from "./chain/svm/pda.js";
 import { createSvmReader } from "./chain/svm/reader.js";
-import { pubkeyFromBase58 } from "./chain/svm/pubkey.js";
+import { pubkeyFromBase58, pubkeyToBase58 } from "./chain/svm/pubkey.js";
 import { createSvmRpc } from "./chain/svm/rpc.js";
 import { createTokenChecker } from "./chain/svm/token-check.js";
 import { createReadClient, isServedEvmChain } from "./chain/client.js";
-import { createEvmTokenChecker, createViemErc20Reads } from "./chain/evm/token-check.js";
-import { createLogoFetcher, createLogoStore } from "./chain/svm/token-logo.js";
+import {
+  createEvmTokenChecker,
+  createViemErc20Reads,
+  launchpadEntries,
+} from "./chain/evm/token-check.js";
+import { createLogoFetcher, createLogoStore, EVM_IMAGE_MAX_BYTES } from "./chain/svm/token-logo.js";
 import { evmTokenCheckFactory } from "./chain/write-side.js";
 import { createAwsKmsClient } from "./chain/kms-aws.js";
 import { resolveSigners } from "./chain/signers.js";
@@ -30,6 +34,15 @@ import { buildWriteSides } from "./chain/write-sides.js";
 import { kmsSettings, loadConfig, redactedConfig } from "./config.js";
 import { openAndMigrate } from "./db/client.js";
 import { createIndexerClient, IndexerUnavailableError } from "./indexer/client.js";
+import {
+  createHeadReader,
+  headReaderChain,
+  headReaderRound,
+  headReaderSetting,
+  startHeadReader,
+  viemHeadRpc,
+} from "./indexer/head-reader.js";
+import { createMergedIndexerClient } from "./indexer/merge.js";
 import { listenOptions } from "./listen.js";
 import { loadDotEnv } from "./load-env.js";
 import { createSafeFetch } from "./net/safe-fetch.js";
@@ -65,6 +78,11 @@ import {
   type TrendingPoster,
 } from "./telegram/trending-sender.js";
 import { createWorker } from "./worker/worker.js";
+import { createVoiceChecker } from "./voice-check.js";
+import { loadVoiceWords } from "./voice-gate.js";
+import { sweepVoiceClips, VOICE_SWEEP_INTERVAL_MS } from "./voice-read.js";
+import { voiceSamplesAtStart } from "./voice-samples.js";
+import { createVoiceSpeaker } from "./voice-speech.js";
 
 // Before anything reads the environment. `tsx` does not load a .env file by itself, which is why
 // `npm run dev` used to fail with "invalid environment" on a correctly filled in .env.
@@ -118,6 +136,8 @@ const solanaReader =
       })();
 /** The token check: the same RPC url, read only. */
 // The token logo: fetched with the limits of `src/net/safe-fetch.ts`, kept in memory.
+// One store for both chains: 64 MB is the cap for Solana and Robinhood together.
+const logoStore = createLogoStore();
 const tokenChecker =
   solanaRpc === undefined
     ? undefined
@@ -125,7 +145,7 @@ const tokenChecker =
         rpc: solanaRpc,
         logos: {
           fetcher: createLogoFetcher({ fetch: createSafeFetch() }),
-          store: createLogoStore(),
+          store: logoStore,
         },
       });
 /**
@@ -144,12 +164,17 @@ const evmTokenChecker =
         reads: createViemErc20Reads({
           client: createReadClient(evmChain, config.chainRpcUrls),
           factory: tokenCheckFactory,
-          launchpads: evmChain.launchpadFactories.flatMap((l) =>
-            l.adapter === null
-              ? []
-              : [{ factory: getAddress(l.address), adapter: getAddress(l.adapter) }],
-          ),
         }),
+        // The Pons entries; each counts only while allowed with our adapter.
+        launchpads: launchpadEntries(evmChain.launchpadFactories),
+        // The token's own `logo`, the image at most 4 MB, the shared store.
+        logos: {
+          fetcher: createLogoFetcher({
+            fetch: createSafeFetch(),
+            imageMaxBytes: EVM_IMAGE_MAX_BYTES,
+          }),
+          store: logoStore,
+        },
       })
     : undefined;
 console.log(
@@ -197,7 +222,70 @@ const prices = createPriceService({
 /** built below with the relayer alert. Alert 5 counts through it from the first request. */
 let ownerAlerts: OwnerAlerts | null = null;
 
-const indexer = createIndexerClient({ baseUrl: config.INDEXER_URL });
+const indexerOnly = createIndexerClient({ baseUrl: config.INDEXER_URL });
+
+/**
+ * The head reader: off unless `HEAD_READER=on`, only on `robinhood`. The
+ * chain's primary url only, never the fallback; the url is never logged. While it runs, the api's
+ * indexer client merges its rows into `getDrop`; off, the client is unchanged.
+ */
+// Its own url, `HEAD_READER_RPC_URL`, never `chainRpcUrls`.
+const headSetting = headReaderSetting(config);
+const headReader =
+  evmChain === undefined
+    ? null
+    : startHeadReader(headSetting, (rpcUrl) =>
+        createHeadReader({
+          db: handle.db,
+          chain: headReaderChain(evmChain),
+          rpc: viemHeadRpc(createReadClient(evmChain, rpcUrl)),
+          indexerBlock: async () => (await indexerOnly.getStatus()).block,
+          now: () => new Date(),
+          log: (line) => console.log(line),
+        }),
+      );
+if (headReader !== null && evmChain !== undefined) {
+  const c = headReaderChain(evmChain);
+  console.log(
+    `head reader ${c.key}: on, every 5 s, depth ${String(c.depth)}, range ${String(c.range)}`,
+  );
+} else {
+  console.log(`head reader: off, ${headSetting.on ? "no EVM chain" : headSetting.reason}`);
+}
+const indexer =
+  headReader === null || evmChain === undefined
+    ? indexerOnly
+    : createMergedIndexerClient(indexerOnly, {
+        db: handle.db,
+        chainKey: evmChain.key,
+        chainId: evmChain.chainId,
+      });
+
+/**
+ * The word list and the ai check, only while the switch is on. `loadConfig` has
+ * already stopped the start when the file cannot be read.
+ */
+const voiceWords =
+  config.VOICE_DROPS === "on" && config.VOICE_WORDS_FILE !== undefined
+    ? loadVoiceWords(config.VOICE_WORDS_FILE)
+    : undefined;
+const voiceChecker =
+  config.VOICE_DROPS === "on"
+    ? createVoiceChecker({ apiKey: config.ANTHROPIC_API_KEY })
+    : undefined;
+
+/**
+ * A report goes to the private alert chat of the relayer alert, through the same switch,
+ * bot and plain text sender. Off: the route answers `503 report_unavailable`.
+ */
+const reportSwitch = relayerAlertSettings(config);
+const report = reportSwitch.on
+  ? (text: string) =>
+      sendPrivateAlert(
+        { fetch: globalThis.fetch, token: reportSwitch.token, chatId: reportSwitch.chatId },
+        text,
+      )
+  : undefined;
 
 const app = createApp({
   config,
@@ -217,6 +305,9 @@ const app = createApp({
   evmTokenChecker,
   prices,
   binders,
+  voiceWords,
+  voiceChecker,
+  report,
   solana: {
     kind: write.solana.kind,
     chainKey: config.SOLANA_CHAIN_KEY,
@@ -228,6 +319,27 @@ const app = createApp({
           : `relayer ${write.solana.relayerAddress}, config ${write.solana.configCheck.configAddress}`,
   },
 });
+
+/**
+ * The voice samples, one background pass at start, only with the switch on and
+ * `VOICE_SAMPLE_TEXT` set. The start does not wait for it. Only counts are printed.
+ */
+const voiceSpeaker = createVoiceSpeaker({
+  apiKey: config.ELEVENLABS_API_KEY,
+  modelId: config.VOICE_MODEL_ID,
+  outputFormat: config.VOICE_OUTPUT_FORMAT,
+});
+const voiceSamplePass = voiceSamplesAtStart({ config, db: handle.db, speaker: voiceSpeaker });
+void voiceSamplePass
+  ?.then(({ made, kept, failed }) => {
+    console.log(
+      `voice samples: ${String(made.length)} made, ${String(kept.length)} kept, ` +
+        `${String(failed.length)} failed`,
+    );
+  })
+  .catch(() => {
+    console.error("voice samples: the pass stopped");
+  });
 
 /** The optional parts, `src/addons.ts`: each folder of `src/` with an `addon.ts`. */
 const addons = await startAddons({
@@ -242,6 +354,9 @@ const addons = await startAddons({
       signers.evmRelayer?.address ??
       (config.RELAYER_ADDRESS === undefined ? undefined : getAddress(config.RELAYER_ADDRESS)),
     binder: binders.evm?.address,
+    solanaRelayer:
+      signers.svmRelayer === undefined ? undefined : pubkeyToBase58(signers.svmRelayer.publicKey),
+    solanaBinder: binders.svm?.publicKey,
   },
 });
 
@@ -361,6 +476,19 @@ if (relayerAlertSwitch.on) {
             chainKey: evmChain.key,
             read: async () => (await indexer.listNativeWaiting()).rows,
           },
+    // Alert 7: the indexer's /status time, and the head reader's last good round
+    // while the reader runs.
+    indexerBehind:
+      evmChain === undefined || "notWatched" in settings.indexerBehind
+        ? null
+        : {
+            chainKey: evmChain.key,
+            minutes: settings.indexerBehind.minutes,
+            read: () => indexer.getStatus(),
+            ...(headReader === null
+              ? {}
+              : { readReader: () => headReaderRound(handle.db, evmChain.key) }),
+          },
   });
   for (const w of fast) {
     console.log(
@@ -387,6 +515,13 @@ if (relayerAlertSwitch.on) {
     "notWatched" in settings.apiErrors
       ? `owner alert api_errors: not watched, ${settings.apiErrors.notWatched}`
       : `owner alert api_errors: watched, ${String(settings.apiErrors.count)} in ${String(settings.apiErrors.minutes)} min`,
+  );
+  console.log(
+    "notWatched" in settings.indexerBehind
+      ? `owner alert indexer_behind ${settings.indexerBehind.chainKey}: not watched, ${settings.indexerBehind.notWatched}`
+      : evmChain === undefined
+        ? "owner alert indexer_behind: not watched, no EVM chain"
+        : `owner alert indexer_behind ${evmChain.key}: watched, ${String(settings.indexerBehind.minutes)} min`,
   );
   const owner = ownerAlerts;
   void owner.start();
@@ -485,6 +620,13 @@ const worker =
         telegramPosts: telegram.on,
         // Binding v2 drops are signed at each send.
         binders,
+        // The voice clip of a live drop.
+        voice: {
+          on: config.VOICE_DROPS === "on",
+          voices: config.voices,
+          clipsPerXDay: config.VOICE_CLIPS_PER_X_DAY,
+          speaker: voiceSpeaker,
+        },
       });
 if (worker !== null) {
   await worker.start();
@@ -511,15 +653,28 @@ const cleanup = startCleanup({
   onError: (error) => console.error("cleanup failed", error),
 });
 
+// The voice clips past their time, once at start and then every 10 minutes.
+// The error is not printed: its query values can hold a voice text.
+const voiceSweep = startCleanup({
+  run: async () => {
+    const { deleted } = await sweepVoiceClips(handle.db, new Date());
+    if (deleted > 0) console.log(`voice sweep: ${String(deleted)} clips deleted`);
+  },
+  intervalMs: VOICE_SWEEP_INTERVAL_MS,
+  onError: () => console.error("voice sweep failed"),
+});
+
 async function shutdown(signal: string): Promise<void> {
   console.log(`${signal}, shutting down`);
   cleanup.stop();
+  voiceSweep.stop();
   worker?.stop();
   addons.stop();
   telegramSender?.stop();
   trendingPoster?.stop();
   relayerAlert?.stop();
   ownerAlerts?.stop();
+  headReader?.stop();
   server.close();
   await handle.close();
   process.exit(0);

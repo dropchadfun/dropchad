@@ -122,7 +122,9 @@ describe("GET /api/tokens/:mint, the token check", () => {
   });
 
   it("tUSDC on this api's Robinhood chain: the USDC logo", async () => {
-    const harness = await createHarness({ evmTokenChecker: checker });
+    const harness = await createHarness({
+      evmTokenChecker: { ...checker, launchpads: () => Promise.resolve([]) },
+    });
     const response = await harness.app.request(`/api/tokens/${TUSDC}?chain=robinhood`);
     expect(await response.json()).toMatchObject({
       symbol: "tUSDC",

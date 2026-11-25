@@ -101,7 +101,7 @@ describe("the words, exactly", () => {
     expect(BETA_CARD_TITLE).toBe("dropchad beta 🤌");
     expect(BETA_CARD_HEAD).toBe("max per drop");
     expect(BETA_CARD_TAIL).toEqual([
-      "memecoins, no limit",
+      "memecoins on Solana, no limit",
       "we start small on purpose",
       "limits go up step by step",
     ]);
@@ -167,7 +167,7 @@ describe("the card", () => {
       ">2 SOL<",
       ">200 USDC<",
       ">200 USDT<",
-      ">memecoins, no limit<",
+      ">memecoins on Solana, no limit<",
       ">we start small on purpose<",
       ">limits go up step by step<",
       ">got it<",

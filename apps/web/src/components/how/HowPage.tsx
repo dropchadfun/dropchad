@@ -32,6 +32,7 @@ import {
   faqFor,
   feeLines,
   howChains,
+  ponsOnOf,
   sendSteps,
   tokenTierNote,
 } from "./how";
@@ -55,7 +56,8 @@ export function HowPage({
   const named = howChains(TESTNET_ONLY, liveKeys);
   const can = canCards(named);
   const steps = sendSteps(named);
-  const faq = faqFor(named);
+  // The Robinhood line names Pons coins once the api lists `pons`.
+  const faq = faqFor(named, { ponsOn: ponsOnOf(chains) });
   const fees = feeLines(chains);
   const pills = new Map(chainPills().map((pill) => [pill.key, pill]));
   return (

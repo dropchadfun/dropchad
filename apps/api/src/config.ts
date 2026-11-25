@@ -8,11 +8,16 @@
  * **No value in here is ever logged.** `X_CLIENT_SECRET` and `SESSION_SECRET` are secrets, and
  * `redactedConfig()` is what goes into a log line.
  */
+import { accessSync, constants } from "node:fs";
+
 import { ChainRegistryError, getChain, rpcUrlsFor } from "@dropchad/chains";
 import { z } from "zod";
 
 import { getServedEvmChain } from "./chain/client.js";
 import { parseTokenFeeTiers } from "./drops/token-fee.js";
+import { parseVoices, type Voice } from "./voices.js";
+import { VOICE_MODEL_DEFAULT, VOICE_OUTPUT_FORMAT_DEFAULT } from "./voice-speech.js";
+import { normalizeVoiceText } from "./voice-text.js";
 
 /**
  * Thirty days. Absolute from login, no sliding
@@ -170,6 +175,58 @@ const schema = z.object({
   SOLANA_CREATES: z.enum(["on", "off"]).default("on"),
   EVM_CREATES: z.enum(["on", "off"]).default("on"),
   /**
+   * The voice message on a drop. Off unless `on`. `VOICES` is the voice
+   * list, `src/voices.ts`, checked at start with the switch off too. `VOICE_WORDS_FILE` names the
+   * word list, kept outside the repo; the switch on needs it readable at start.
+   */
+  VOICE_DROPS: z.enum(["on", "off"]).default("off"),
+  /** The stream overlay for voice drops. Off unless `on`. */
+  STREAM_OVERLAY: z.enum(["on", "off"]).default("off"),
+  VOICES: z.string().optional(),
+  VOICE_WORDS_FILE: z.string().optional(),
+  /** Characters sent to the text check per UTC day, all X ids together. */
+  VOICE_CHECK_DAILY_CHARS: z.coerce.number().int().min(1).default(100_000),
+  /** Clips made per X id per UTC day. */
+  VOICE_CLIPS_PER_X_DAY: z.coerce.number().int().min(1).default(10),
+  /**
+   * The key of the ai check model, `src/voice-check.ts`. Server only,
+   * never sent to a browser, never logged. Unset: every check is unavailable, fail closed.
+   */
+  ANTHROPIC_API_KEY: z.string().optional(),
+  /**
+   * The ElevenLabs key, `src/voice-speech.ts`. Server only, never sent
+   * to a browser, never logged. Unset: every clip fails, nothing is sent.
+   */
+  ELEVENLABS_API_KEY: z.string().optional(),
+  /** The model and the audio format of a clip. */
+  VOICE_MODEL_ID: z
+    .string()
+    .regex(/^[a-z0-9_]{1,64}$/)
+    .default(VOICE_MODEL_DEFAULT),
+  VOICE_OUTPUT_FORMAT: z
+    .string()
+    .regex(/^[a-z0-9_]{1,32}$/)
+    .default(VOICE_OUTPUT_FORMAT_DEFAULT),
+  /**
+   * The fixed sample line, the same for every voice. Empty or unset: no
+   * samples. Set: it follows the voice text rules, else the api stops at start.
+   */
+  VOICE_SAMPLE_TEXT: z.string().optional(),
+  /**
+   * The one X id that may use the fast delete. 1 to 20 digits; empty or
+   * unset is nobody. Server env only, never in the repo, printed only as set or unset.
+   */
+  VOICE_ADMIN_X_ID: z
+    .string()
+    .optional()
+    .transform((value) => (value === "" ? undefined : value))
+    .pipe(
+      z
+        .string()
+        .regex(/^[0-9]{1,20}$/)
+        .optional(),
+    ),
+  /**
    * Binding v2 on the Solana cluster.0 and 5.10
    * Off by default and read at start: the api signs and the relayer takes the 192 byte v1
    * message. `on` once the program runs binding v2: the 200 byte message with `validUntil`.
@@ -191,6 +248,21 @@ const schema = z.object({
    * a positive number, or is the channel, stays off, `src/telegram/relayer-alert.ts`. The limits
    * in base units; unset, 0.8 SOL and 0.001 ETH on a testnet, and a mainnet chain is not watched.
    */
+  /** The head reader on `robinhood`. Off unless `on`; empty is off. */
+  HEAD_READER: z
+    .string()
+    .optional()
+    .transform((value) => (value === undefined || value === "" ? "off" : value))
+    .pipe(z.enum(["on", "off"])),
+  /**
+   * The head reader's own url, the public endpoint. Never the chain's
+   * `rpcEnv` or its fallback. Empty is unset: the reader stays off. Printed only as set or unset.
+   */
+  HEAD_READER_RPC_URL: z
+    .string()
+    .optional()
+    .transform((value) => (value === "" ? undefined : value))
+    .pipe(z.string().url().optional()),
   RELAYER_ALERT: z.enum(["on", "off"]).default("off"),
   RELAYER_ALERT_CHAT_ID: z.string().optional(),
   RELAYER_ALERT_MIN_LAMPORTS: z
@@ -215,6 +287,11 @@ const schema = z.object({
   ADMIN_ALERT_MINUTES: alertMinutes(),
   API_ERRORS_ALERT_COUNT: alertWhole(),
   API_ERRORS_ALERT_MINUTES: alertMinutes(),
+  /** Alert 7. Empty is unset, as the line stands in `.env.example`. */
+  INDEXER_BEHIND_ALERT_MINUTES: z
+    .string()
+    .regex(/^([1-9][0-9]*)?$/, "must be a whole number of minutes above zero")
+    .optional(),
   /** At most this many receivers in a handle drop. Api config, never a contract constant. */
   HANDLE_MAX_RECEIVERS: z.coerce.number().int().min(1).max(10_000).default(500),
   /**
@@ -268,7 +345,7 @@ const schema = z.object({
   /**
    * A Robinhood token drop on `DropV3`. The local V3 gas report says
    * `createDrop` 342,067, `activate` 90,412, a token `claimHandle` 110,730, execution only; plus
-   * the 21,000 of a transaction and calldata, rounded up. Estimates until the live test.
+   * the 21,000 of a transaction and calldata, rounded up. Estimates, not measured on chain.
    */
   EVM_GAS_TOKEN_CREATE_DROP: z.coerce.number().int().positive().default(400_000),
   EVM_GAS_TOKEN_ACTIVATE: z.coerce.number().int().positive().default(130_000),
@@ -487,6 +564,10 @@ export type Config = Readonly<z.infer<typeof schema>> & {
   readonly solanaPriorityFeeMicroLamports: bigint;
   /** The cap on the price of any attempt. */
   readonly solanaPriorityFeeMaxMicroLamports: bigint;
+  /** `VOICES` parsed, in list order. Empty when unset. */
+  readonly voices: readonly Voice[];
+  /** `VOICE_SAMPLE_TEXT` by the voice text rules. `null` when unset or empty. */
+  readonly voiceSampleText: string | null;
 };
 
 /**
@@ -612,6 +693,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         "The cap is never below the base price.",
     );
   }
+  const voices = parseVoices(config.VOICES);
+  const voiceSampleText = parseSampleText(config.VOICE_SAMPLE_TEXT);
+  if (config.VOICE_DROPS === "on") {
+    checkWordsFile(config.VOICE_WORDS_FILE);
+  }
   return {
     ...config,
     xCallbackUrl: new URL("/api/auth/x/callback", config.API_URL).toString(),
@@ -621,7 +707,35 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     solanaRelayerDailyBudgetLamports: BigInt(config.SOLANA_RELAYER_DAILY_BUDGET_LAMPORTS),
     solanaPriorityFeeMicroLamports: BigInt(config.SOLANA_PRIORITY_FEE_MICROLAMPORTS),
     solanaPriorityFeeMaxMicroLamports: BigInt(config.SOLANA_PRIORITY_FEE_MAX_MICROLAMPORTS),
+    voices,
+    voiceSampleText,
   };
+}
+
+/** Empty or unset is no samples; a set line follows the voice text rules or stops the start. */
+function parseSampleText(raw: string | undefined): string | null {
+  if (raw === undefined || raw.length === 0) {
+    return null;
+  }
+  const text = normalizeVoiceText(raw);
+  if (text === null) {
+    throw new Error(
+      "VOICE_SAMPLE_TEXT breaks the voice text rules: 1 to 150 characters, no line breaks.",
+    );
+  }
+  return text;
+}
+
+/** With the switch on, the word list file must be set and readable at start. */
+function checkWordsFile(path: string | undefined): void {
+  if (path === undefined || path.length === 0) {
+    throw new Error("VOICE_DROPS is on, but VOICE_WORDS_FILE is not set.");
+  }
+  try {
+    accessSync(path, constants.R_OK);
+  } catch {
+    throw new Error("VOICE_DROPS is on, but the VOICE_WORDS_FILE file cannot be read.");
+  }
 }
 
 /** Empty counts as unset: an empty `KICK_CLIENT_ID=` line turns Kick off. */
@@ -658,6 +772,18 @@ export function redactedConfig(config: Config): Record<string, string | number> 
     SOLANA_MAX_DROP_STABLE: config.SOLANA_MAX_DROP_STABLE,
     SOLANA_CHAIN_KEY: config.SOLANA_CHAIN_KEY,
     SOLANA_CREATES: config.SOLANA_CREATES,
+    VOICE_DROPS: config.VOICE_DROPS,
+    STREAM_OVERLAY: config.STREAM_OVERLAY,
+    VOICES: `<${String(config.voices.length)} voices>`,
+    VOICE_WORDS_FILE: setOrNot(config.VOICE_WORDS_FILE),
+    VOICE_CHECK_DAILY_CHARS: config.VOICE_CHECK_DAILY_CHARS,
+    VOICE_CLIPS_PER_X_DAY: config.VOICE_CLIPS_PER_X_DAY,
+    ANTHROPIC_API_KEY: setOrNot(config.ANTHROPIC_API_KEY),
+    ELEVENLABS_API_KEY: setOrNot(config.ELEVENLABS_API_KEY),
+    VOICE_MODEL_ID: config.VOICE_MODEL_ID,
+    VOICE_OUTPUT_FORMAT: config.VOICE_OUTPUT_FORMAT,
+    VOICE_SAMPLE_TEXT: config.voiceSampleText === null ? "<unset>" : "<set>",
+    VOICE_ADMIN_X_ID: setOrNot(config.VOICE_ADMIN_X_ID),
     solanaRpcUrls:
       config.solanaRpcUrls === null ? "<unset>" : `<set, ${String(config.solanaRpcUrls.length)}>`,
     SOLANA_RELAYER_ADDRESS: config.SOLANA_RELAYER_ADDRESS ?? "<unset>",
@@ -682,6 +808,8 @@ export function redactedConfig(config: Config): Record<string, string | number> 
     TELEGRAM_TRENDING: config.TELEGRAM_TRENDING,
     TELEGRAM_BOT_TOKEN: setOrNot(config.TELEGRAM_BOT_TOKEN),
     TELEGRAM_CHANNEL_ID: setOrNot(config.TELEGRAM_CHANNEL_ID),
+    HEAD_READER: config.HEAD_READER,
+    HEAD_READER_RPC_URL: setOrNot(config.HEAD_READER_RPC_URL),
     RELAYER_ALERT: config.RELAYER_ALERT,
     RELAYER_ALERT_CHAT_ID: setOrNot(config.RELAYER_ALERT_CHAT_ID),
     RELAYER_ALERT_MIN_LAMPORTS: config.RELAYER_ALERT_MIN_LAMPORTS ?? "<unset>",
@@ -695,6 +823,7 @@ export function redactedConfig(config: Config): Record<string, string | number> 
     ADMIN_ALERT_MINUTES: config.ADMIN_ALERT_MINUTES ?? "<unset>",
     API_ERRORS_ALERT_COUNT: config.API_ERRORS_ALERT_COUNT ?? "<unset>",
     API_ERRORS_ALERT_MINUTES: config.API_ERRORS_ALERT_MINUTES ?? "<unset>",
+    INDEXER_BEHIND_ALERT_MINUTES: config.INDEXER_BEHIND_ALERT_MINUTES ?? "<unset>",
     HANDLE_MAX_RECEIVERS: config.HANDLE_MAX_RECEIVERS,
     HANDLE_LOOKUPS_DAILY_MAX: config.HANDLE_LOOKUPS_DAILY_MAX,
     MIN_RECEIVER_USD_MAINNET: config.MIN_RECEIVER_USD_MAINNET,

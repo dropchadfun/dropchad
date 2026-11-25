@@ -24,6 +24,8 @@ export interface IndexerEnv {
    * `src/local-chain.ts`. Refused in production: the server indexes the registry only.
    */
   readonly localChainFile: string | undefined;
+  /** `LOGS_BLOCK_RANGE`, a lower eth_getLogs range, `src/logs-range.ts`. Undefined when not set. */
+  readonly logsBlockRange: number | undefined;
 }
 
 /** The value, trimmed, or `undefined` when the name is missing, empty or only spaces. */
@@ -44,6 +46,19 @@ function wholeNumber(env: Env, name: string, fallback: number, min: number): num
   return Number(raw);
 }
 
+/** A whole number when written out, else `undefined`. The bounds are checked by the caller. */
+function optionalWholeNumber(env: Env, name: string): number | undefined {
+  const raw = optionalEnv(env, name);
+  if (raw === undefined) return undefined;
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(
+      `${name} must be a whole number, got "${raw}". ` +
+        `Delete the line in apps/indexer/.env.local to use the default.`,
+    );
+  }
+  return Number(raw);
+}
+
 export function readIndexerEnv(env: Env = process.env): IndexerEnv {
   const localChainFile = optionalEnv(env, "INDEXER_LOCAL_CHAIN");
   if (localChainFile !== undefined && env["NODE_ENV"] === "production") {
@@ -58,5 +73,6 @@ export function readIndexerEnv(env: Env = process.env): IndexerEnv {
     // A block interval of 0 is not something Ponder can run.
     finalityCheckInterval: wholeNumber(env, "FINALITY_CHECK_INTERVAL", 200, 1),
     localChainFile,
+    logsBlockRange: optionalWholeNumber(env, "LOGS_BLOCK_RANGE"),
   };
 }

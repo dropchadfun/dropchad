@@ -226,6 +226,40 @@ describe("indexer client", () => {
     ]);
   });
 
+  it("reads the block and its time from Ponder's /status, for owner alert 7", async () => {
+    const stub = stubFetch(() =>
+      jsonResponse({
+        dropchad: { id: 4663, block: { number: 116_565_910, timestamp: 1_795_206_000 } },
+      }),
+    );
+    const client = createIndexerClient({ baseUrl: "http://localhost:42069", fetchImpl: stub.impl });
+    expect(await client.getStatus()).toEqual({ block: 116_565_910, time: 1_795_206_000 });
+    expect(stub.calls.map((call) => call.url)).toEqual(["http://localhost:42069/status"]);
+  });
+
+  it.each([
+    ["an error answer", () => jsonResponse({ error: "x" }, 503)],
+    ["no chain in it", () => jsonResponse({})],
+    [
+      "two chains in it",
+      () =>
+        jsonResponse({
+          a: { id: 1, block: { number: 1, timestamp: 1 } },
+          b: { id: 2, block: { number: 2, timestamp: 2 } },
+        }),
+    ],
+    [
+      "a number that is not a number",
+      () => jsonResponse({ dropchad: { id: 4663, block: { number: "1", timestamp: 1 } } }),
+    ],
+  ])("/status with %s is not an answer", async (_why, answer) => {
+    const client = createIndexerClient({
+      baseUrl: "http://localhost:42069",
+      fetchImpl: stubFetch(answer).impl,
+    });
+    await expect(client.getStatus()).rejects.toBeInstanceOf(IndexerUnavailableError);
+  });
+
   it("treats a 404 as 'no such drop', not as an outage", async () => {
     const stub = stubFetch(() => jsonResponse({ error: "not_found" }, 404));
     const client = createIndexerClient({

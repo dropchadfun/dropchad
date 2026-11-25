@@ -324,7 +324,7 @@ fn set_min_fee_from_admin_s8_14() {
 fn set_min_fee_cap_is_inclusive_s8_14() {
     let mut h = Harness::new();
     let admin = h.deployer.insecure_clone();
-    assert_eq!(MAX_MIN_FEE_LAMPORTS, 25_000_000, "6.12, decided 2026-09-28");
+    assert_eq!(MAX_MIN_FEE_LAMPORTS, 25_000_000, "the max minimum fee");
     expect_ok(set_min_fee(&mut h, &admin, MAX_MIN_FEE_LAMPORTS));
     assert_eq!(h.config_state().min_fee_lamports, MAX_MIN_FEE_LAMPORTS);
     expect_err(

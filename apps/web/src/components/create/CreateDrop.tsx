@@ -35,11 +35,14 @@ import {
   repeatNote,
   gifForSubmit,
   titleForSubmit,
+  voiceForSubmit,
   viewOf,
   type CreateMode,
+  type CreatePrefill,
   type Step,
 } from "@/components/create/form";
 import { GifField } from "@/components/create/GifField";
+import { VoiceField } from "@/components/create/VoiceField";
 import { ModeSwitch } from "@/components/create/ModeSwitch";
 import {
   assetHalves,
@@ -63,9 +66,11 @@ import {
   createDrop,
   getChains,
   getTokenCheck,
+  listVoices,
   openLive,
   resolveHandles,
   type CreatedDrop,
+  type VoiceItem,
 } from "@/lib/api";
 import { TESTNET_ONLY, type ChainPill } from "@/lib/chains";
 import { readCsrfToken } from "@/lib/csrf";
@@ -108,11 +113,14 @@ import { CREATE_WAIT_MS, createWaitLine } from "@/components/create/wait-line";
 export function CreateDrop({
   pills,
   initialMode = "drop",
+  prefill,
   betaNotice,
 }: {
   pills: readonly ChainPill[];
   /** `?mode=multisend` from the front page link; `drop` otherwise. */
   initialMode?: CreateMode;
+  /** The chat link `/@<handle>`: the receiver and the open voice field. */
+  prefill?: CreatePrefill;
   /** The beta notice for the live chains; absent, the notice with no api answer. */
   betaNotice?: string;
 }) {
@@ -120,7 +128,7 @@ export function CreateDrop({
   const { profile } = useSession();
 
   const [form, dispatch] = useReducer(reduceForm, pills, (start) =>
-    initialForm(start, initialMode, !TESTNET_ONLY),
+    initialForm(start, initialMode, !TESTNET_ONLY, prefill),
   );
   const [busy, setBusy] = useState(false);
   /** How long the create has waited, `0` while it is short or not running. */
@@ -148,6 +156,8 @@ export function CreateDrop({
   const [apiCreatesOff, setApiCreatesOff] = useState<Record<string, boolean> | null>(null);
   // every chain off by the api switch on the testnet only site.
   const [testnetClosed, setTestnetClosed] = useState(false);
+  /** The voices; `[]` until it answers, with the switch off, or on a failed read. */
+  const [voices, setVoices] = useState<readonly VoiceItem[]>([]);
   /**
    * The dev only preview, from the browser's own url and host. `NODE_ENV` is
    * written in by Next at build time, so a production build can never turn it on.
@@ -165,6 +175,25 @@ export function CreateDrop({
     // The server render never knows the browser's url: off, then the browser decides.
     () => false,
   );
+
+  // The voice list, once on mount. A failed read is no voice field.
+  // On a chat link the field opens with the first voice; no voice, receiver only.
+  const openVoice = prefill?.openVoice === true;
+  useEffect(() => {
+    let cancelled = false;
+    listVoices()
+      .then((list) => {
+        if (cancelled) return;
+        setVoices(list);
+        if (openVoice) dispatch({ type: "openFirstVoice", voices: list });
+      })
+      .catch(() => {
+        if (!cancelled) setVoices([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openVoice]);
 
   // The fee is read from the chain through the api, and handle mode per chain.
   // One call, on mount.
@@ -402,6 +431,7 @@ export function CreateDrop({
     const waiting = setTimeout(() => setWaitedMs(CREATE_WAIT_MS), CREATE_WAIT_MS);
     const sentTitle = titleForSubmit(form);
     const sentGif = gifForSubmit(form);
+    const sentVoice = voiceForSubmit(form);
     const common = {
       ...(selectedPill?.chainKey ? { chain: selectedPill.chainKey } : {}),
       refundRecipient: refund.trim(),
@@ -414,6 +444,8 @@ export function CreateDrop({
               ...common,
               mode: "handle",
               ...(sentGif === undefined ? {} : { giphy: sentGif }),
+              // A picked voice with a text; the create checks it again.
+              ...(sentVoice === undefined ? {} : { voice: sentVoice }),
               // `native`, or the checked mint on a token drop.
               asset: view.asset,
               handles: handleLines ?? [],
@@ -452,7 +484,7 @@ export function CreateDrop({
         <p className="type-body mt-3 text-chad-text-dim">
           sign in with X first. the drop is posted in your name.
         </p>
-        <a href={createLoginHref(mode)} className="btn btn-x mt-6">
+        <a href={createLoginHref(mode, prefill)} className="btn btn-x mt-6">
           sign in with X
         </a>
       </main>
@@ -668,6 +700,13 @@ export function CreateDrop({
             mode={mode}
             value={form.gif}
             onChange={(value) => dispatch({ type: "gif", value })}
+          />
+
+          <VoiceField
+            mode={mode}
+            voices={voices}
+            value={form.voice}
+            onChange={(value) => dispatch({ type: "voice", value })}
           />
 
           <div>

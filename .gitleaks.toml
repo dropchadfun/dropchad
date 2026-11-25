@@ -19,6 +19,8 @@ regexes = [
   '''0x61Cb4e7Be9A366fDa2D4c528b817cc426a039C3C''',
   # The AWS KMS key spec name for an ed25519 key.
   '''ECC_NIST_EDWARDS25519''',
+  # A made up overlay link secret in a web test.
+  '''Zq8vR2kLmN4pXw7sT1uYb3cDe5fGh6jK9aB0oP_-Qz1''',
   # Plain numeric defaults in .env.example.
   '''HANDLE_MAX_RECEIVERS=500''',
   '''PRICE_TTL_MS=60000''',

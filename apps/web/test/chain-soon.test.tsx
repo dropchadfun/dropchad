@@ -1,6 +1,6 @@
 /**
- * The grey chains say `soon` at rest, under the chain marks: a tester did
- * not know the grey marks were coming chains. Always under the mark, never only on hover or a
+ * The grey chains say `soon` at rest, under the chain marks, so the grey marks read as coming
+ * chains. Always under the mark, never only on hover or a
  * long press; a live chain has no label. The rail (front page, boards) and the create switch.
  */
 import { renderToStaticMarkup } from "react-dom/server";

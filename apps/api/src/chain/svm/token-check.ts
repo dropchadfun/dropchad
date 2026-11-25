@@ -95,7 +95,13 @@ export interface TokenCheck {
   readonly logoUrl: string | null;
   /** A background fetch for this mint runs, the one just started included. */
   readonly logoPending: boolean;
-  readonly launchpad: "pump.fun" | null;
+  /** `pons` on Robinhood only. */
+  readonly launchpad: "pump.fun" | "pons" | null;
+  /**
+   * Robinhood only: the launchpad factory whose adapter said yes, passed to
+   * `createDrop`. Absent for a token on the address list and on Solana.
+   */
+  readonly tokenFactory?: string;
   /** The token's X link from the metadata JSON; else `null`. */
   readonly xUrl: string | null;
   readonly ok: boolean;

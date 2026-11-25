@@ -4,8 +4,9 @@
  * ISR cache poisoning), GHSA-3w37 and GHSA-h694 (`use cache`), GHSA-f87g (metadata image routes),
  * GHSA-39w2 (dev server). `eslint-config-next` moves with it. Both pinned exact, no `^`.
  * `next` 16.4.6 closes GHSA-2464 (image optimization with SVG, fixed by sharp 0.35.5 or later),
- * GHSA-673q (`use cache`) and GHSA-p3m5 (Server Actions); `eslint-config-next` stays 16.3.8 in
- * that round.
+ * GHSA-673q (`use cache`) and GHSA-p3m5 (Server Actions). `eslint-config-next` follows to
+ * 16.4.6 and `shadcn` (the component generator, a dev tool) to 4.23.0, which drops the audit
+ * alerts of its own dependencies.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,14 +30,19 @@ function installed(name: string): string {
 }
 
 describe("the web dependencies", () => {
-  it("declares next exactly 16.4.6 and eslint-config-next exactly 16.3.8", () => {
+  it("declares next and eslint-config-next exactly 16.4.6", () => {
     expect(declared.next).toBe("16.4.6");
-    expect(declared["eslint-config-next"]).toBe("16.3.8");
+    expect(declared["eslint-config-next"]).toBe("16.4.6");
   });
 
-  it("has next 16.4.6 and eslint-config-next 16.3.8 installed", () => {
+  it("has next and eslint-config-next 16.4.6 installed", () => {
     expect(installed("next")).toBe("16.4.6");
-    expect(installed("eslint-config-next")).toBe("16.3.8");
+    expect(installed("eslint-config-next")).toBe("16.4.6");
+  });
+
+  it("declares and has shadcn exactly 4.23.0", () => {
+    expect(declared.shadcn).toBe("4.23.0");
+    expect(installed("shadcn")).toBe("4.23.0");
   });
 
   it("has sharp 0.35.5 or later installed, the fix for the image optimizer with SVG", () => {

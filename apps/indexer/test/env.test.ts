@@ -69,6 +69,25 @@ describe("readIndexerEnv", () => {
   });
 });
 
+describe("LOGS_BLOCK_RANGE", () => {
+  it("is not set when missing, empty or only spaces", () => {
+    expect(readIndexerEnv({}).logsBlockRange).toBeUndefined();
+    expect(readIndexerEnv({ LOGS_BLOCK_RANGE: "" }).logsBlockRange).toBeUndefined();
+    expect(readIndexerEnv({ LOGS_BLOCK_RANGE: "  " }).logsBlockRange).toBeUndefined();
+  });
+
+  it("takes a whole number, trimmed", () => {
+    expect(readIndexerEnv({ LOGS_BLOCK_RANGE: "9000" }).logsBlockRange).toBe(9000);
+    expect(readIndexerEnv({ LOGS_BLOCK_RANGE: " 9000 " }).logsBlockRange).toBe(9000);
+  });
+
+  it("refuses anything else, and names the line", () => {
+    for (const bad of ["abc", "9000.5", "-9000", "+9000", "9_000", "9,000", "1e4", "0x2328"]) {
+      expect(() => readIndexerEnv({ LOGS_BLOCK_RANGE: bad }), bad).toThrow(/LOGS_BLOCK_RANGE/);
+    }
+  });
+});
+
 describe("INDEXER_LOCAL_CHAIN", () => {
   it("is unset by default, and when empty", () => {
     expect(readIndexerEnv({}).localChainFile).toBeUndefined();

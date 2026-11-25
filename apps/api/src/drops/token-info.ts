@@ -25,7 +25,7 @@ export interface TokenInfo {
    */
   readonly logoUrl: string;
   /** Where it launched, kept at create; `null` when unknown or older than `0019`. */
-  readonly launchpad: "pump.fun" | null;
+  readonly launchpad: "pump.fun" | "pons" | null;
   /**
    * The token's X link, kept at create: the metadata JSON's `twitter` as
    * rebuilt it. `null` when none, on Robinhood, and before migration `0024`.
@@ -60,6 +60,13 @@ export function withQuickToken<
   return { ...value, name: quick.name, symbol: quick.symbol, logoUrl: quick.logo ?? value.logoUrl };
 }
 
+/** The kept launchpad: `pump.fun` on Solana, `pons` on Robinhood, else `null`. */
+function launchpadOfRow(kept: string | null, evm: boolean): "pump.fun" | "pons" | null {
+  if (!evm && kept === "pump.fun") return "pump.fun";
+  if (evm && kept === "pons") return "pons";
+  return null;
+}
+
 /** The token of a token drop, `null` on a SOL or ETH drop. */
 export function tokenInfoOf(row: TokenColumns): TokenInfo | null {
   if (row.tokenProgram === null || row.tokenDecimals === null) return null;
@@ -72,8 +79,8 @@ export function tokenInfoOf(row: TokenColumns): TokenInfo | null {
     tokenProgram: row.tokenProgram,
     // The logo route of the drop's chain; on Robinhood it answers `404 no_logo`.
     logoUrl: `/api/tokens/${row.asset}/logo?chain=${evm ? "robinhood" : "solana"}`,
-    // Only the on chain sign is ever passed on.
-    launchpad: row.tokenLaunchpad === "pump.fun" ? "pump.fun" : null,
+    // Only the sign, or a Pons adapter's yes on Robinhood.
+    launchpad: launchpadOfRow(row.tokenLaunchpad, evm),
     // Robinhood has no metadata JSON, so never a link there.
     xUrl: evm ? null : (row.tokenXUrl ?? null),
   });

@@ -6,13 +6,16 @@
  *
  * - 20 seconds for the whole logo, the JSON and the image together, and 8 seconds for one
  *   request. An IPFS link is tried on `IPFS_GATEWAYS` in order, the next only when
- *   one fails. The JSON at most 64 KB, the image at most 1 MB.
+ *   one fails. The JSON at most 64 KB, the image at most 2 MB.
  * - Run in the background only, by the token check, never inside a request.
  * - The type comes from the image's first bytes, never from the sender's header: PNG, JPEG, GIF
  *   and WebP. SVG and everything else is no logo.
  * - It never throws: anything that goes wrong is `null`, and the token check stays as it was.
  * - The bytes are kept in memory, 24 hours per mint, 64 MB in all, oldest out first, and the
  *   browser gets them from our own route, `GET /api/tokens/:mint/logo`.
+ * - Robinhood: `image(link)` for the token's own `logo` link, which points to the
+ *   image itself; a JSON object there has its `image` followed once. Its fetcher takes
+ *   `EVM_IMAGE_MAX_BYTES`. Both chains share one store, so 64 MB is the cap for both together.
  */
 import { linksToTry, type SafeFetch, type SafeFetchResult } from "../../net/safe-fetch.js";
 
@@ -26,7 +29,9 @@ export const LOGO_MAX_RUNNING = 2;
 export const LOGO_FAIL_TTL_MS = 60 * 60 * 1000;
 export const LOGO_FAIL_MAX = 10_000;
 export const JSON_MAX_BYTES = 64 * 1024;
-export const IMAGE_MAX_BYTES = 1024 * 1024;
+export const IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+/** The image on Robinhood. */
+export const EVM_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 export const LOGO_TTL_MS = 24 * 60 * 60 * 1000;
 export const LOGO_STORE_MAX_BYTES = 64 * 1024 * 1024;
 
@@ -38,8 +43,9 @@ export interface TokenLogo {
   readonly contentType: LogoType;
 }
 
-/** Our own link to a mint's logo, the `logoUrl` of the token check. */
-export const logoPath = (mint: string) => `/api/tokens/${mint}/logo?chain=solana`;
+/** Our own link to a token's logo, the `logoUrl` of the token check. */
+export const logoPath = (mint: string, chain: "solana" | "robinhood" = "solana") =>
+  `/api/tokens/${mint}/logo?chain=${chain}`;
 
 const startsWith = (bytes: Uint8Array, prefix: readonly number[], at = 0) =>
   bytes.length >= at + prefix.length && prefix.every((b, i) => bytes[at + i] === b);
@@ -112,15 +118,23 @@ export interface LogoFetcher {
   fetch(uri: string): Promise<TokenLogo | null>;
   /** The logo and the X link behind a metadata `uri`, from one JSON fetch. Never throws. */
   meta(uri: string): Promise<TokenMeta>;
+  /**
+   * The logo behind a link to the image itself; a JSON object there has its
+   * `image` followed once. Never throws.
+   */
+  image(link: string): Promise<TokenLogo | null>;
 }
 
 export function createLogoFetcher(options: {
   readonly fetch: SafeFetch;
   readonly timeoutMs?: number;
   readonly requestTimeoutMs?: number;
+  /** The image cap, `IMAGE_MAX_BYTES` by default; `EVM_IMAGE_MAX_BYTES` on Robinhood. */
+  readonly imageMaxBytes?: number;
 }): LogoFetcher {
   const timeoutMs = options.timeoutMs ?? LOGO_TIMEOUT_MS;
   const requestTimeoutMs = options.requestTimeoutMs ?? LOGO_REQUEST_TIMEOUT_MS;
+  const imageMaxBytes = options.imageMaxBytes ?? IMAGE_MAX_BYTES;
   const none: TokenMeta = { logo: null, xUrl: null };
 
   /**
@@ -152,7 +166,7 @@ export function createLogoFetcher(options: {
       xUrl = xLinkOf(json?.["twitter"]);
       const link = imageLink(json);
       if (link === null) return { logo: null, xUrl };
-      const image = await get(link, IMAGE_MAX_BYTES, signal);
+      const image = await get(link, imageMaxBytes, signal);
       const contentType = sniffImage(image.bytes);
       return { logo: contentType === null ? null : { bytes: image.bytes, contentType }, xUrl };
     } catch {
@@ -162,8 +176,36 @@ export function createLogoFetcher(options: {
       clearTimeout(timer);
     }
   }
+  /** The bytes as a logo, `null` when they are not an image we serve. */
+  const asLogo = (bytes: Uint8Array<ArrayBuffer>): TokenLogo | null => {
+    const contentType = sniffImage(bytes);
+    return contentType === null ? null : { bytes, contentType };
+  };
+
+  async function image(link: string): Promise<TokenLogo | null> {
+    if (link.trim() === "") return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const signal = controller.signal;
+    try {
+      const first = (await get(link, imageMaxBytes, signal)).bytes;
+      const logo = asLogo(first);
+      if (logo !== null) return logo;
+      // Not an image: a JSON object at most 64 KB, its `image` followed once, never again.
+      if (first.length > JSON_MAX_BYTES) return null;
+      const inner = imageLink(jsonObject(first));
+      if (inner === null) return null;
+      return asLogo((await get(inner, imageMaxBytes, signal)).bytes);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return {
     meta,
+    image,
     async fetch(uri) {
       return (await meta(uri)).logo;
     },

@@ -49,7 +49,7 @@ import { getAbiItem } from "viem";
 import { readIndexerEnv } from "./src/env.js";
 import { factoriesFor } from "./src/factories.js";
 import { indexedChain } from "./src/local-chain.js";
-import { ethGetLogsBlockRangeFor } from "./src/logs-range.js";
+import { logsBlockRangeFor } from "./src/logs-range.js";
 
 /** The optional lines of `.env.local`. Empty means not set, `src/env.ts`. */
 const env = readIndexerEnv();
@@ -119,8 +119,8 @@ export const CHAIN_ID = chain.chainId;
  * and the primary here is the public endpoint.
  */
 export const RPC_URL = rpcUrlFor(chain);
-/** Blocks per eth_getLogs, or `undefined` to let Ponder find it, `src/logs-range.ts`. */
-const LOGS_RANGE = ethGetLogsBlockRangeFor(chain.key);
+/** Blocks per eth_getLogs, or `undefined` to let Ponder find it. `LOGS_BLOCK_RANGE` may lower it. */
+const LOGS_RANGE = logsBlockRangeFor(chain.key, env.logsBlockRange);
 
 /**
  * `DropFactoryV1` and its clones, or nothing on a V6 only chain. Typed as always present,

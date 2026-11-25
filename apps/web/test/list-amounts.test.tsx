@@ -117,7 +117,7 @@ describe("drop rows", () => {
     // no spacer cell after the pill
     expect(html).not.toContain('<span class="hidden md:block" aria-hidden="true"></span>');
     // the name cuts with … before the pill column
-    expect(html).toMatch(/class="block truncate font-medium text-chad-text">gm</);
+    expect(html).toMatch(/class="truncate font-medium text-chad-text" title="gm">gm</);
   });
 
   it("the header and the grid: name 3fr, pill 1fr at least 96px, then the amount", () => {

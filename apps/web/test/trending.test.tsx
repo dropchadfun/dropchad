@@ -742,12 +742,11 @@ describe("the coin icons and the pictures", () => {
     expect(html).not.toMatch(/<a [^>]*>(?:(?!<\/a>).)*<a /s);
   });
 
-  it("the token's X link: the X icon, its own link, a new tab", () => {
+  it("the token's X link is never shown", () => {
     const html = one({ ...coin(), token: { ...token("BONK"), xUrl: "https://x.com/bonkcoin" } });
-    expect(html).toMatch(/<a [^>]*href="https:\/\/x\.com\/bonkcoin"[^>]*>/);
-    expect(html).toContain('aria-label="BONK on X"');
-    expect(html).toMatch(/href="https:\/\/x\.com\/bonkcoin"[^>]*target="_blank"/);
-    expect(html).toMatch(/href="https:\/\/x\.com\/bonkcoin"[^>]*rel="noopener noreferrer"/);
+    expect(html).not.toContain("x.com/bonkcoin");
+    expect(html).not.toContain("BONK on X");
+    expect(html).toContain('src="/launchpads/dexscreener-logo.png"');
   });
 
   it("no X link, or none on Robinhood: no X icon", () => {
@@ -799,8 +798,8 @@ describe("the icons are the profile page's size", () => {
   const rows = html.match(/<span[^>]*data-trend-icons[^>]*>/g) ?? [];
 
   it("X 18px, Kick 13px, Twitch 21px, about 15 percent under the profile page", () => {
-    // The chad, the coin and just dropped, each on the phone and on desktop.
-    expect(html.match(/class="size-\[18px\]"/g)?.length).toBe(6);
+    // The chad and just dropped, each on the phone and on desktop; never the coin.
+    expect(html.match(/class="size-\[18px\]"/g)?.length).toBe(4);
     expect(html.match(/kick-logo\.png" alt="" width="13" height="13"/g)?.length).toBe(2);
     expect(html.match(/twitch-logo\.png" alt="" width="21" height="21"/g)?.length).toBe(2);
     expect(html).not.toContain('class="size-[21px]"');
@@ -873,7 +872,7 @@ describe("the icons are the profile page's size", () => {
     // Phone and desktop, in the same dimmed spot on a testnet.
     expect(html.match(/dexscreener-logo\.png" alt="" width="19" height="19"/g)?.length).toBe(2);
     expect(html.match(/data-dexscreener="off"/g)?.length).toBe(2);
-    expect(html).toContain('aria-label="BONK on X"');
+    expect(html).not.toContain("BONK on X");
   });
 });
 

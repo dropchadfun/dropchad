@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ChainBadge } from "@/components/chains/ChainBadge";
 import { AfterPicture } from "@/components/drops/AfterView";
 import { DropGif } from "@/components/drops/DropGif";
+import { VoicePlayer } from "@/components/drops/VoicePlayer";
 import { FedList, FedProgress, type PaidEntry } from "@/components/drops/FedList";
 import { StatusChip } from "@/components/drops/StatusChip";
 import { TokenRow } from "@/components/drops/TokenRow";
@@ -11,7 +12,7 @@ import { dropLines } from "@/components/drops/drop-lines";
 import { MainTagPill } from "@/components/site/MainTag";
 import { StreamLinks } from "@/components/site/StreamLinks";
 import { XLink } from "@/components/site/XLink";
-import type { Profile, TokenInfo } from "@/lib/api";
+import { dropVoiceAudioPath, type Profile, type TokenInfo, type VoiceAnswer } from "@/lib/api";
 import type { Giphy } from "@/lib/giphy";
 import { shortAddress } from "@/lib/format";
 
@@ -38,6 +39,7 @@ export function LiveView({
   paid,
   waiting,
   giphy = null,
+  voice = null,
 }: {
   address: string;
   chainId: number;
@@ -54,6 +56,8 @@ export function LiveView({
   waiting: boolean;
   /** The drop's GIF at the top of the card. */
   giphy?: Giphy | null;
+  /** The voice message under the sender row. */
+  voice?: VoiceAnswer | null;
 }) {
   const lines = dropLines({ title, chainId, token, createdAt });
   // Newest first: what came over the stream is at the end of the list.
@@ -96,6 +100,9 @@ export function LiveView({
         </div>
         <StatusChip chip={waiting ? "FUNDING" : "LIVE"} className="mt-1" />
       </div>
+
+      {/* The voice message under the sender row. */}
+      <VoicePlayer answer={voice} audioUrl={dropVoiceAudioPath(address)} address={address} />
 
       <div className="mt-6">
         <FedProgress

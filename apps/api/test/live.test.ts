@@ -8,7 +8,11 @@
 import { getAddress } from "viem";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createDropEventBus, type DropEventBus } from "../src/worker/events.js";
+import {
+  createDropEventBus,
+  type DropEventBus,
+  type ReceiverEventBus,
+} from "../src/worker/events.js";
 import { drops, profiles } from "../src/db/schema.js";
 import { createFakeChain, FAKE_CHAIN_ID } from "./fake-chain.js";
 import { createHarness, type Harness } from "./harness.js";
@@ -17,7 +21,7 @@ const DROP = getAddress("0x00000000000000000000000000000000000d0000");
 const LOWER = DROP.toLowerCase();
 
 let harness: Harness;
-let events: DropEventBus;
+let events: DropEventBus & ReceiverEventBus;
 
 async function seed(state = "created"): Promise<void> {
   await harness.deps.db
@@ -109,6 +113,8 @@ describe("GET /api/drops/:address/live", () => {
     const response = await harness.app.request(`/api/drops/${LOWER}/live`);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
+    // No proxy may compress or hold back the frames.
+    expect(response.headers.get("cache-control")).toBe("no-cache, no-transform");
 
     const [first] = await readFrames(response, 1);
     const snapshot = parse(first as string);

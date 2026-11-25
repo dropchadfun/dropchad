@@ -19,7 +19,6 @@ import {
   type TrendingLines,
 } from "@/components/front/trending-lines";
 import { Avatar } from "@/components/site/Avatar";
-import { SocialMark } from "@/components/site/SocialIcons";
 import { StreamLinks } from "@/components/site/StreamLinks";
 import { Ticker } from "@/components/site/Ticker";
 import { TokenLogo } from "@/components/site/TokenLogo";
@@ -426,31 +425,16 @@ function chadFace(item: TrendingChad): Face {
 }
 
 /**
- * The coin's X link (Solana only), as big as `XLink`, and Dexscreener always, sized to look as
- * big as the X: a link on mainnet, else dimmed.
+ * Dexscreener only, never the token's X link, sized to look as big as the X on the
+ * other cards: a link on mainnet, else dimmed.
  */
 function coinIcons(item: TrendingCoin, ticker: string): ReactNode {
   const chainId = chainIdForKey(item.chainKey) ?? 0;
   // A link on mainnet, never for a stablecoin; else the icon dimmed.
   const chart = dexscreenerUrl(chainId, item.token.mint);
   const box = "-m-3.5 size-11";
-  const xUrl = item.token.xUrl;
   return (
     <>
-      {xUrl === undefined || xUrl === null ? null : (
-        <a
-          href={xUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`${ticker} on X`}
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center text-chad-text-dim transition-colors hover:text-chad-accent",
-            box,
-          )}
-        >
-          <SocialMark mark="x" className={X_MARK} />
-        </a>
-      )}
       {chart === null ? (
         <span
           data-dexscreener="off"

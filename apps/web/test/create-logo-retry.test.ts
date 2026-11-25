@@ -87,6 +87,16 @@ describe("the create card asks the logo route again", () => {
     expect(probe).toHaveBeenCalledTimes(1);
   });
 
+  it("a Robinhood token asks the Robinhood route", async () => {
+    const pons = "0x39dBED3a2bd333467115dE45665cC57F813C4571";
+    const probe = vi.fn<(url: string) => Promise<boolean>>().mockResolvedValue(true);
+    const onReady = vi.fn<(url: string) => void>();
+    watchLogo({ mint: pons, logoUrl: null, logoPending: true }, { probe, onReady });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(probe).toHaveBeenCalledExactlyOnceWith(`/api/tokens/${pons}/logo?chain=robinhood`);
+    expect(onReady).toHaveBeenCalledExactlyOnceWith(`/api/tokens/${pons}/logo?chain=robinhood`);
+  });
+
   it("a 200 that comes back after the stop shows nothing", async () => {
     let answer: (ok: boolean) => void = () => {};
     const probe = vi.fn<(url: string) => Promise<boolean>>(

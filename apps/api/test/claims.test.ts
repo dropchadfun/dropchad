@@ -20,7 +20,7 @@ import { pubkeyFromBase58, pubkeyToBase58 } from "../src/chain/svm/pubkey.js";
 import { createSvmAdapter } from "../src/chain/svm/adapter.js";
 import { createSvmRelayer } from "../src/chain/svm/relayer.js";
 import { getChain } from "@dropchad/chains";
-import { dropHandleLeaves, drops, handleBindings, profiles } from "../src/db/schema.js";
+import { dropHandleLeaves, drops, handleBindings, profiles, voiceClips } from "../src/db/schema.js";
 import type { SvmRpc } from "../src/chain/svm/rpc.js";
 import { createFakeChain, evmAdapterFor, type FakeChain } from "./fake-chain.js";
 import {
@@ -286,6 +286,50 @@ describe("GET /api/claims, what is listed", () => {
     expect(gifOf(CLAIMABLE)).toEqual({ id: "3og0IV5cAmtbkeKPBe", kind: "gif" });
     expect(gifOf(PAID)).toBeNull();
     expect(text).not.toContain("memeImageUrl");
+  });
+
+  it("an item carries the voice: waiting, made, or null", async () => {
+    const voices = JSON.stringify([
+      { key: "robot", name: "the robot", voiceId: "fake-voice-robot" },
+    ]);
+    const { h, cookie, chain } = await world({ env: { ...TEST_BINDER_ENV, VOICES: voices } });
+    await handleDrop(h, { address: CLAIMABLE });
+    await handleDrop(h, { address: PAID });
+    await handleDrop(h, { address: SENDING });
+    for (const a of [CLAIMABLE, PAID, SENDING]) onChain(chain, a, 1, OPEN);
+    const clip = { chainKey: "robinhood-testnet", xId: SENDER, voiceKey: "robot", text: "gm chad" };
+    const words = [
+      { w: "gm", s: 0, e: 300 },
+      { w: "chad", s: 400, e: 900 },
+    ];
+    await h.deps.db.insert(voiceClips).values([
+      {
+        ...clip,
+        dropAddress: CLAIMABLE.toLowerCase(),
+        state: "made",
+        audio: new Uint8Array([1, 2, 3]),
+        words,
+        madeAt: LOGIN_AT,
+        tries: 1,
+      },
+      { ...clip, dropAddress: PAID.toLowerCase(), state: "waiting" },
+    ]);
+
+    const { body, text } = await claims(h, cookie);
+    const voiceOf = (address: string) =>
+      (
+        body.claims.find((c) => c.drop.toLowerCase() === address.toLowerCase()) as unknown as
+          Record<string, unknown> | undefined
+      )?.["voice"];
+    expect(voiceOf(CLAIMABLE)).toEqual({
+      state: "made",
+      name: "the robot",
+      text: "gm chad",
+      words,
+    });
+    expect(voiceOf(PAID)).toEqual({ state: "waiting", name: "the robot" });
+    expect(voiceOf(SENDING)).toBeNull();
+    expect(text).not.toContain("fake-voice-robot");
   });
 
   it("lists newest first", async () => {

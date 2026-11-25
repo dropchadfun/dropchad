@@ -57,12 +57,13 @@ import { handleModeStatus } from "../binder/handle-mode.js";
 import { canonicalAddress } from "../chain/address.js";
 import { creatorCommitment, newCommitmentBlind } from "../chain/predict.js";
 import type { Database } from "../db/client.js";
-import { dropHandleLeaves, dropJobs, drops } from "../db/schema.js";
+import { dropHandleLeaves, dropJobs, drops, voiceClips } from "../db/schema.js";
 import type { PriceService } from "../prices/service.js";
 import type { CreateQuota } from "./create-quota.js";
 import { checkDropCap, dropCapFor, type DropCapConfig } from "./drop-cap.js";
 import { checkFeeGuards, checkTokenFeeCoversRelayer, PriceUnavailableError } from "./fee-guards.js";
 import type { Giphy } from "./giphy.js";
+import type { VoiceInput } from "../voice-gate.js";
 import { tokenFeeTierUsd, tokenMaxPeople, tokenFeeRule, type TokenFeeTier } from "./token-fee.js";
 import { withQuickToken } from "./token-info.js";
 import type { ResolveResult } from "../x/resolver.js";
@@ -209,6 +210,8 @@ export interface CreateDropInput {
   readonly title?: string | undefined;
   /** A handle drop's GIF. The route has checked it and the mode. */
   readonly giphy?: Giphy | undefined;
+  /** A handle drop's voice. The route has checked it, the mode and the text. */
+  readonly voice?: VoiceInput | undefined;
   /** `"native"` (absent) or a mint. The route has checked the chain and the mode. */
   readonly asset?: string | undefined;
 }
@@ -369,8 +372,10 @@ async function createDropInSlot(
     readonly decimals: number;
     readonly name: string | null;
     readonly symbol: string | null;
-    /** The check's launchpad, kept on the row. */
-    readonly launchpad: "pump.fun" | null;
+    /** The check's launchpad, kept on the row; `pons`. */
+    readonly launchpad: "pump.fun" | "pons" | null;
+    /** The launchpad factory for `createDrop`, Robinhood only. */
+    readonly tokenFactory?: string;
     /** The check's X link, kept on the row. */
     readonly xUrl: string | null;
   } | null = null;
@@ -409,6 +414,7 @@ async function createDropInSlot(
         symbol: named.symbol,
         launchpad: checked.launchpad,
         xUrl: checked.xUrl,
+        ...(checked.tokenFactory === undefined ? {} : { tokenFactory: checked.tokenFactory }),
       };
     }
     const lines = input.handles ?? [];
@@ -608,6 +614,9 @@ async function createDropInSlot(
             mint: tokenInfo.mint,
             tokenProgram: tokenInfo.tokenProgram,
             solFeeLamports: tokenFee.lamports,
+            ...(tokenInfo.tokenFactory === undefined
+              ? {}
+              : { tokenFactory: tokenInfo.tokenFactory }),
           },
         }),
   });
@@ -744,6 +753,19 @@ async function createDropInSlot(
           amount: l.amount.toString(),
         })),
       );
+    }
+
+    // The voice waits with its text until the drop is live. No audio yet.
+    if (input.voice !== undefined) {
+      await tx.insert(voiceClips).values({
+        dropAddress: address,
+        chainKey: chain.chainKey,
+        xId: input.xUserId,
+        voiceKey: input.voice.key,
+        text: input.voice.text,
+        state: "waiting",
+        createdAt: now,
+      });
     }
 
     // The funding watcher picks this up.

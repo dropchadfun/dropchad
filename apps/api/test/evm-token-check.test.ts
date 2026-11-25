@@ -7,7 +7,7 @@
  *
  * A fake set of reads stands in for the chain, so every rule is one test.
  */
-import { getAddress } from "viem";
+import { getAddress, zeroAddress, type Address } from "viem";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,6 +15,7 @@ import {
   PROXY_EXCEPTION_TOKENS,
   createEvmTokenChecker,
   isMinimalProxy,
+  launchpadEntries,
   type Erc20Reads,
 } from "../src/chain/evm/token-check.js";
 
@@ -34,13 +35,24 @@ interface FakeToken {
   name?: string | null;
   symbol?: string | null;
   allowed?: boolean;
-  launchpad?: boolean;
+  /** The drop factory's launchpad state on chain; none set by default. */
+  factories?: readonly OnChainFactory[];
+  /** The adapters that answer yes for this token. */
+  yesFrom?: readonly Address[];
+  /** The adapters whose `isTokenFromFactory` reverts for this token. */
+  reverts?: readonly Address[];
   /** Make every read throw, like an RPC that is down. */
   down?: boolean;
 }
 
-function readsFor(token: FakeToken): Erc20Reads & { calls: number } {
-  const state = { calls: 0 };
+interface OnChainFactory {
+  readonly factory: Address;
+  readonly allowed: boolean;
+  readonly adapter: Address;
+}
+
+function readsFor(token: FakeToken): Erc20Reads & { calls: number; adapterCalls: number } {
+  const state = { calls: 0, adapterCalls: 0 };
   const guard = () => {
     state.calls += 1;
     if (token.down === true) throw new Error("rpc down");
@@ -48,6 +60,9 @@ function readsFor(token: FakeToken): Erc20Reads & { calls: number } {
   return {
     get calls() {
       return state.calls;
+    },
+    get adapterCalls() {
+      return state.adapterCalls;
     },
     code: () => {
       guard();
@@ -76,14 +91,61 @@ function readsFor(token: FakeToken): Erc20Reads & { calls: number } {
       guard();
       return Promise.resolve(token.allowed ?? true);
     },
-    fromLaunchpad: () => {
+    allowedTokenFactory: (factory) => {
       guard();
-      return Promise.resolve(token.launchpad ?? false);
+      const found = token.factories?.find((f) => f.factory === getAddress(factory));
+      return Promise.resolve(found?.allowed ?? false);
+    },
+    tokenFactoryAdapter: (factory) => {
+      guard();
+      const found = token.factories?.find((f) => f.factory === getAddress(factory));
+      return Promise.resolve(found?.adapter ?? zeroAddress);
+    },
+    isTokenFromFactory: (adapter) => {
+      guard();
+      state.adapterCalls += 1;
+      const at = getAddress(adapter);
+      if (token.reverts?.includes(at) === true) return Promise.resolve(null);
+      return Promise.resolve(token.yesFrom?.includes(at) === true);
     },
   };
 }
 
 const check = (token: FakeToken) => createEvmTokenChecker({ reads: readsFor(token) }).check(TOKEN);
+
+// --- Pons: the mainnet adapter and factory addresses ---
+const V2_FACTORY = getAddress("0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e");
+const V2_ADAPTER = getAddress("0x2Dee6a94E33d50a17b81B1F47aD36Ba1DcCe9C1b");
+const V1_FACTORY = getAddress("0xA5aAb3F0c6EeadF30Ef1D3Eb997108E976351feB");
+const V1_ADAPTER = getAddress("0xb75B3DAE413a158C148957b1A1b131a1E85c67Da");
+const OTHER_ADAPTER = getAddress("0x0bad00000000000000000000000000000000ada0");
+
+/** The registry entries, as `chains.json` lists them. */
+const ENTRIES = launchpadEntries([
+  { key: "pons-v2", address: V2_FACTORY, adapter: V2_ADAPTER, startBlock: null },
+  { key: "pons-v1", address: V1_FACTORY, adapter: V1_ADAPTER, startBlock: null },
+]);
+/** Before the timelock batch: nothing allowed. */
+const BEFORE: readonly OnChainFactory[] = [];
+/** After the timelock batch: both factories allowed with our adapters. */
+const AFTER: readonly OnChainFactory[] = [
+  { factory: V2_FACTORY, allowed: true, adapter: V2_ADAPTER },
+  { factory: V1_FACTORY, allowed: true, adapter: V1_ADAPTER },
+];
+const PONS_ON = "only pons coins and listed tokens can be dropped here";
+const PONS_OFF = "it is not on our list yet";
+
+const ponsChecker = (token: FakeToken, now?: () => Date) => {
+  const reads = readsFor(token);
+  return {
+    reads,
+    checker: createEvmTokenChecker({
+      reads,
+      launchpads: ENTRIES,
+      ...(now === undefined ? {} : { now }),
+    }),
+  };
+};
 
 describe("the Robinhood token check", () => {
   it("an allowed plain ERC20: ok, its name, ticker and decimals, erc20, no logo", async () => {
@@ -168,7 +230,7 @@ describe("the Robinhood token check", () => {
 
     it(`USDG ${net} not on the factory list: it is not on our list yet`, async () => {
       const checker = createEvmTokenChecker({
-        reads: readsFor({ slots: { implementation: 1n }, allowed: false, launchpad: false }),
+        reads: readsFor({ slots: { implementation: 1n }, allowed: false }),
       });
       expect(await checker.check(getAddress(usdg))).toMatchObject({
         ok: false,
@@ -187,17 +249,13 @@ describe("the Robinhood token check", () => {
   });
 
   it("on neither list: it is not on our list yet", async () => {
-    expect(await check({ allowed: false, launchpad: false })).toMatchObject({
+    expect(await check({ allowed: false })).toMatchObject({
       ok: false,
       reason: "it is not on our list yet",
       name: "Test Coin",
       symbol: "TEST",
       decimals: 18,
     });
-  });
-
-  it("from an allowlisted launchpad, not on the address list: ok", async () => {
-    expect(await check({ allowed: false, launchpad: true })).toMatchObject({ ok: true });
   });
 
   it("the name cut to 32 characters and the ticker to 10, never half an emoji", async () => {
@@ -236,6 +294,202 @@ describe("the Robinhood token check", () => {
   it("an ERC20 carries no logo: logo() is always null", async () => {
     const checker = createEvmTokenChecker({ reads: readsFor({}) });
     expect(await checker.logo(TOKEN)).toBeNull();
+  });
+});
+
+describe("Pons coins by the adapters", () => {
+  it("the registry entries: pons-v2 and pons-v1 named pons, in order", () => {
+    expect(ENTRIES).toEqual([
+      { name: "pons", factory: V2_FACTORY, adapter: V2_ADAPTER },
+      { name: "pons", factory: V1_FACTORY, adapter: V1_ADAPTER },
+    ]);
+  });
+
+  it("an entry with an unknown key or no adapter is never used", () => {
+    expect(
+      launchpadEntries([
+        { key: "pump-v9", address: V2_FACTORY, adapter: V2_ADAPTER, startBlock: null },
+        { key: "pons-v2", address: V2_FACTORY, adapter: null, startBlock: null },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("after the batch, a V2 coin: ok, launchpad pons, tokenFactory the V2 factory", async () => {
+    const { checker } = ponsChecker({ allowed: false, factories: AFTER, yesFrom: [V2_ADAPTER] });
+    expect(await checker.check(TOKEN)).toEqual({
+      mint: getAddress(TOKEN),
+      tokenProgram: "erc20",
+      name: "Test Coin",
+      symbol: "TEST",
+      decimals: 18,
+      logoUrl: null,
+      logoPending: false,
+      launchpad: "pons",
+      tokenFactory: V2_FACTORY,
+      xUrl: null,
+      ok: true,
+      reason: null,
+    });
+  });
+
+  it("after the batch, a V1 active coin: ok, tokenFactory the V1 factory", async () => {
+    const { checker } = ponsChecker({ allowed: false, factories: AFTER, yesFrom: [V1_ADAPTER] });
+    expect(await checker.check(TOKEN)).toMatchObject({
+      ok: true,
+      launchpad: "pons",
+      tokenFactory: V1_FACTORY,
+    });
+  });
+
+  it("before the batch, a real Pons coin: refused with today's text, no launchpad", async () => {
+    const { checker, reads } = ponsChecker({
+      allowed: false,
+      factories: BEFORE,
+      yesFrom: [V2_ADAPTER, V1_ADAPTER],
+    });
+    const answer = await checker.check(TOKEN);
+    expect(answer).toMatchObject({ ok: false, reason: PONS_OFF, launchpad: null });
+    expect(answer).not.toHaveProperty("tokenFactory");
+    // Nothing counts, so no adapter is asked.
+    expect(reads.adapterCalls).toBe(0);
+  });
+
+  it("allowed on the factory, but with another adapter than ours: does not count", async () => {
+    const { checker } = ponsChecker({
+      allowed: false,
+      factories: [{ factory: V2_FACTORY, allowed: true, adapter: OTHER_ADAPTER }],
+      yesFrom: [V2_ADAPTER, OTHER_ADAPTER],
+    });
+    expect(await checker.check(TOKEN)).toMatchObject({ ok: false, reason: PONS_OFF });
+    expect(await checker.launchpads()).toEqual([]);
+  });
+
+  it("our adapter set, but allowed false: does not count", async () => {
+    const { checker } = ponsChecker({
+      allowed: false,
+      factories: [{ factory: V2_FACTORY, allowed: false, adapter: V2_ADAPTER }],
+      yesFrom: [V2_ADAPTER],
+    });
+    expect(await checker.check(TOKEN)).toMatchObject({ ok: false, reason: PONS_OFF });
+  });
+
+  it("a fake token that only claims to be from Pons: refused, the adapter is the only judge", async () => {
+    // Real code, decimals, a Pons like name and ticker, but no Pons factory launched it.
+    const { checker } = ponsChecker({
+      allowed: false,
+      name: "Pons Launcher Token",
+      symbol: "PONS",
+      factories: AFTER,
+      yesFrom: [],
+    });
+    const answer = await checker.check(TOKEN);
+    expect(answer).toMatchObject({ ok: false, reason: PONS_ON, launchpad: null });
+    expect(answer).not.toHaveProperty("tokenFactory");
+  });
+
+  it("after the batch, a token on neither list gets the Pons text", async () => {
+    const { checker } = ponsChecker({ allowed: false, factories: AFTER });
+    expect(await checker.check(TOKEN)).toMatchObject({ ok: false, reason: PONS_ON });
+  });
+
+  it("an adapter call that reverts is a no, not an outage", async () => {
+    const { checker } = ponsChecker({
+      allowed: false,
+      factories: AFTER,
+      reverts: [V2_ADAPTER],
+      yesFrom: [V1_ADAPTER],
+    });
+    expect(await checker.check(TOKEN)).toMatchObject({ ok: true, tokenFactory: V1_FACTORY });
+  });
+
+  it("a token on the address list goes by its address: no tokenFactory, no adapter asked", async () => {
+    const { checker, reads } = ponsChecker({
+      allowed: true,
+      factories: AFTER,
+      yesFrom: [V2_ADAPTER],
+    });
+    const answer = await checker.check(TOKEN);
+    expect(answer).toMatchObject({ ok: true, launchpad: null });
+    expect(answer).not.toHaveProperty("tokenFactory");
+    expect(reads.adapterCalls).toBe(0);
+  });
+
+  it("PONS by address and a V2 coin by its adapter, in one checker", async () => {
+    const PONS = getAddress("0x39dB000000000000000000000000000000004571");
+    const COIN = getAddress("0xc0de00000000000000000000000000000000c0de");
+    const reads = readsFor({ factories: AFTER });
+    const both: Erc20Reads = {
+      ...reads,
+      allowedToken: (token) => Promise.resolve(getAddress(token) === PONS),
+      isTokenFromFactory: (adapter, token) =>
+        Promise.resolve(getAddress(adapter) === V2_ADAPTER && getAddress(token) === COIN),
+    };
+    const checker = createEvmTokenChecker({ reads: both, launchpads: ENTRIES });
+    const pons = await checker.check(PONS);
+    expect(pons).toMatchObject({ ok: true, launchpad: null });
+    expect(pons).not.toHaveProperty("tokenFactory");
+    expect(await checker.check(COIN)).toMatchObject({
+      ok: true,
+      launchpad: "pons",
+      tokenFactory: V2_FACTORY,
+    });
+  });
+
+  it("a proxy that an adapter says yes to is still refused", async () => {
+    const { checker } = ponsChecker({
+      allowed: false,
+      slots: { implementation: 1n },
+      factories: AFTER,
+      yesFrom: [V2_ADAPTER],
+    });
+    expect(await checker.check(TOKEN)).toMatchObject({
+      ok: false,
+      reason: "it can be changed later",
+    });
+  });
+
+  it("turns on by itself after the batch, and off again on the way back, each after 60 s", async () => {
+    let now = new Date("2026-11-21T15:55:00Z");
+    const state: { factories: readonly OnChainFactory[] } = { factories: BEFORE };
+    const base = readsFor({ allowed: false, yesFrom: [V2_ADAPTER] });
+    const live: Erc20Reads = {
+      ...base,
+      allowedTokenFactory: (f) =>
+        Promise.resolve(state.factories.some((e) => e.factory === getAddress(f) && e.allowed)),
+      tokenFactoryAdapter: (f) =>
+        Promise.resolve(
+          state.factories.find((e) => e.factory === getAddress(f))?.adapter ?? zeroAddress,
+        ),
+    };
+    const checker = createEvmTokenChecker({ reads: live, launchpads: ENTRIES, now: () => now });
+    expect(await checker.check(TOKEN)).toMatchObject({ ok: false, reason: PONS_OFF });
+
+    state.factories = AFTER; // the timelock batch runs
+    now = new Date(now.getTime() + 30_000);
+    expect(await checker.check(TOKEN)).toMatchObject({ ok: false, reason: PONS_OFF });
+    now = new Date(now.getTime() + 31_000);
+    expect(await checker.check(TOKEN)).toMatchObject({ ok: true, tokenFactory: V2_FACTORY });
+
+    // The way back: setTokenFactoryAllowed(factory, address(0), false).
+    state.factories = [{ factory: V2_FACTORY, allowed: false, adapter: zeroAddress }];
+    now = new Date(now.getTime() + 61_000);
+    expect(await checker.check(TOKEN)).toMatchObject({ ok: false, reason: PONS_OFF });
+  });
+
+  it("launchpads(): ['pons'] after the batch, once; [] before; throws when the chain is down", async () => {
+    expect(await ponsChecker({ factories: AFTER }).checker.launchpads()).toEqual(["pons"]);
+    expect(await ponsChecker({ factories: BEFORE }).checker.launchpads()).toEqual([]);
+    await expect(
+      ponsChecker({ factories: AFTER, down: true }).checker.launchpads(),
+    ).rejects.toThrow();
+  });
+
+  it("no registry entries, as on testnet: launchpads() is [] and the old text stays", async () => {
+    const checker = createEvmTokenChecker({
+      reads: readsFor({ allowed: false, factories: AFTER }),
+    });
+    expect(await checker.launchpads()).toEqual([]);
+    expect(await checker.check(TOKEN)).toMatchObject({ ok: false, reason: PONS_OFF });
   });
 });
 

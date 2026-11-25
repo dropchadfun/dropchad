@@ -32,6 +32,7 @@ import { isEvmAddressText } from "../chain/address.js";
 import type { DropOnChain } from "../chain/adapter.js";
 import { claimsChainAllowed, isMainnetSite, unitOf } from "../chain/filter.js";
 import { giphyOf } from "../drops/giphy.js";
+import { voiceAnswersFor } from "../voice-read.js";
 import { mayBeLive } from "../drops/hidden.js";
 import { tokenInfoOf, unitOfDrop } from "../drops/token-info.js";
 import { dropHandleLeaves, drops, handleBindings, profiles } from "../db/schema.js";
@@ -146,6 +147,13 @@ export function createClaimRoutes(): Hono<AppEnv> {
     // on a mainnet site no testnet claim is listed.
     const mainnetSite = isMainnetSite(config);
     const mine = rows.filter((row) => claimsChainAllowed(row.chainKey, mainnetSite));
+    // Each item's voice, waiting, made or null, in one read.
+    const voiceOf = await voiceAnswersFor(
+      db,
+      mine.map((row) => row.address),
+      config.voices,
+      nowDate,
+    );
     if (mine.length === 0) return c.json({ claims: [], unavailable: [], freshLoginSecondsLeft });
 
     const addresses = mine.map((row) => row.address);
@@ -273,6 +281,7 @@ export function createClaimRoutes(): Hono<AppEnv> {
             title: row.title,
             // The drop's GIF for the open drop card.
             giphy: giphyOf(row),
+            voice: voiceOf.get(row.address) ?? null,
             sender:
               sender === undefined
                 ? null

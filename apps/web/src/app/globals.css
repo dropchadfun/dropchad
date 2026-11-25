@@ -604,6 +604,222 @@
     animation: none;
   }
 }
+/* The voice words: white with a soft glow of the same white, no new colour. Each
+ * word pops in at the time it is said; under reduced motion it just appears. */
+.voice-words {
+  color: var(--chad-text);
+  text-shadow:
+    0 0 10px color-mix(in srgb, var(--chad-text) 55%, transparent),
+    0 0 28px color-mix(in srgb, var(--chad-text) 25%, transparent);
+}
+@keyframes voice-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.voice-word {
+  display: inline-block;
+  animation: voice-pop 240ms var(--ease-enter) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-word {
+    animation: none;
+  }
+}
+/* The overlay page for OBS: a clear page, and the clip card pops up. No motion
+ * under reduced motion. */
+html.overlay-bare,
+html.overlay-bare body {
+  background: transparent;
+}
+@keyframes overlay-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.overlay-pop {
+  animation: overlay-pop 320ms var(--ease-enter) both;
+}
+/* The clip card and the QR card: dark and nearly solid, so they read on any
+ * game behind them. */
+.overlay-card {
+  background: color-mix(in srgb, var(--chad-bg) 94%, transparent);
+}
+.qr-card {
+  background: color-mix(in srgb, var(--chad-bg) 94%, transparent);
+}
+.qr-line {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--chad-text);
+}
+/* Readable on a 1080p stream: the overlay only, the drop page player keeps its own size. */
+.overlay-name {
+  font-family: var(--font-grotesk), var(--font-inter), sans-serif;
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.overlay-amount {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.overlay-card .voice-words {
+  font-size: 2.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  margin-top: 1.25rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .overlay-pop {
+    animation: none;
+  }
+}
+/* The sample play circle while it plays: a soft white ring grows and
+ * fades out in 400 ms, then rests 800 ms. No mint. None under reduced motion. */
+.voice-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--chad-text) 60%, transparent);
+  animation: voice-pulse 1200ms var(--ease-exit) infinite;
+  pointer-events: none;
+}
+@keyframes voice-pulse {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  33.333%,
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-pulse {
+    display: none;
+  }
+}
+/* The `voice message` label: a quick shake and a broken signal look in
+ * the first 300 ms of every 3 s, so once when it shows and then every 3 seconds. Transform,
+ * opacity and clip only; the text colours only. None under reduced motion. */
+.voice-glitch {
+  display: inline-block;
+  animation: voice-glitch 3000ms linear infinite;
+}
+@keyframes voice-glitch {
+  0% {
+    opacity: 1;
+    transform: none;
+    clip-path: none;
+  }
+  2% {
+    opacity: 0.7;
+    transform: translateX(-2px) skewX(-8deg);
+    clip-path: inset(0 0 55% 0);
+  }
+  4% {
+    color: var(--chad-text-dim);
+    transform: translateX(2px);
+    clip-path: inset(45% 0 0 0);
+  }
+  6% {
+    opacity: 0.6;
+    transform: translateX(-1px);
+    clip-path: inset(20% 0 30% 0);
+  }
+  8% {
+    color: var(--chad-text);
+    transform: translateX(1px);
+    clip-path: none;
+  }
+  10%,
+  100% {
+    opacity: 1;
+    transform: none;
+    clip-path: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-glitch {
+    animation: none;
+  }
+}
+/* The player box: the round play button is the action, so mint with the
+ * accent hover and pressed states; the waveform is grey bars with a mint copy on top, shown from
+ * the left up to the progress. */
+.voice-play {
+  background: var(--chad-accent);
+  color: var(--chad-accent-ink);
+  transition: background-color 120ms var(--ease-enter);
+}
+.voice-play:hover {
+  background: var(--chad-accent-hover);
+}
+.voice-play:active {
+  background: var(--chad-accent-press);
+  transform: translateY(1px);
+}
+.voice-play:focus-visible {
+  outline: 2px solid var(--chad-text);
+  outline-offset: 3px;
+}
+.voice-play:disabled {
+  background: var(--chad-text-mute);
+  cursor: default;
+  transform: none;
+}
+.voice-wave {
+  position: relative;
+  display: block;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: 3rem;
+}
+.voice-bars,
+.voice-bars-lit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+@media (min-width: 768px) {
+  .voice-bars,
+  .voice-bars-lit {
+    gap: 2px;
+  }
+}
+.voice-bars i {
+  flex: 1 1 0%;
+  min-width: 0;
+  border-radius: 2px;
+  background: var(--chad-text-mute);
+}
+.voice-bars-lit i {
+  flex: 1 1 0%;
+  min-width: 0;
+  border-radius: 2px;
+  background: var(--chad-accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-play:active {
+    transform: none;
+  }
+}
 /* The top 3 board rows: a thin mint line on the left edge, drawn inside the
  * row so nothing moves, and a soft mint glow from the right edge. An image, not
  * the `background` shorthand, so the `.row:hover` colour still shows under it. */

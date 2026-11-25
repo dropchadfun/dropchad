@@ -13,6 +13,25 @@ import { findChain } from "@dropchad/chains";
 const TELEGRAM_API = "https://api.telegram.org";
 export const ALERT_TIMEOUT_MS = 10_000;
 
+/** network error codes that can come after the request went out. */
+const AFTER_SEND_CODES = new Set([
+  "ECONNRESET",
+  "EPIPE",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CLOSED",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+]);
+
+/**
+ * A failed send's status that Telegram may still have got, the timeout and the
+ * network errors above. An http status or any other network error is a send that did not arrive.
+ */
+export function mayHaveArrived(status: string): boolean {
+  if (status === "timeout") return true;
+  return status.startsWith("network ") && AFTER_SEND_CODES.has(status.slice("network ".length));
+}
+
 function codeOf(error: unknown): string | null {
   const cause = (error as { cause?: { code?: unknown } } | null)?.cause;
   return typeof cause?.code === "string" ? cause.code : null;

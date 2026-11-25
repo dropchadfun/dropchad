@@ -77,7 +77,11 @@ describe("the four pages, what they all share", () => {
         .replace(NAME_WARNING, "")
         // The `tokens` line names USDC, USDT and USDG by their tickers.
         // A mainnet build shows the caps: SOL, ETH and USD1 keep their tickers too.
-        .replace(/Crypto World's Fair|\bDMs?\b|\b2FA\b|\bUSD[CTG1]\b|\bSOL\b|\bETH\b/g, "")
+        // The `/terms` voice line names ElevenLabs as it writes itself.
+        .replace(
+          /Crypto World's Fair|\bDMs?\b|\b2FA\b|\bUSD[CTG1]\b|\bSOL\b|\bETH\b|\bElevenLabs\b/g,
+          "",
+        )
         .replace(`built by ${BUILDER} .`, "");
       expect(text.replace(/\bX\b/g, "")).toBe(text.replace(/\bX\b/g, "").toLowerCase());
       const description = String(modules[name].metadata.description).replace(/\bX\b/g, "");
@@ -197,8 +201,9 @@ describe("/terms", () => {
         "gone. we cannot get them back.",
     );
     expect(text).toContain(
-      "anyone can drop any token. we do not check tokens. a token here is not a pick by us. " +
-        "claims are at your own risk.",
+      "on solana anyone can drop any token. we do not check tokens. a token here is not a pick by us. " +
+        "on robinhood chain only tokens on a list can be dropped. being on the list does not mean " +
+        "a token was checked or approved. claims are at your own risk.",
     );
     expect(text).toContain(NAME_WARNING);
   });
@@ -299,21 +304,26 @@ describe("the footer, the trust links", () => {
     anchor: a,
   }));
 
-  it("how it works, about, terms, privacy, contact, github, in that order", () => {
+  it("how it works, about, terms, privacy, contact, for streamers, report a bug or idea, github", () => {
     expect(text.map((t) => t.label)).toEqual([
       "how it works",
       "about",
       "terms",
       "privacy",
       "contact",
+      "for streamers",
+      "report a bug or idea",
       "github",
     ]);
+    // no page known on the server render, so `/report` without `from`.
     expect(text.map((t) => t.href)).toEqual([
       "/how",
       "/about",
       "/terms",
       "/privacy",
       "/contact",
+      "/stream",
+      "/report",
       PUBLIC_REPO,
     ]);
   });

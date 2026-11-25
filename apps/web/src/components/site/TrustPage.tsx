@@ -32,7 +32,7 @@ export function betaSections(capWords: string): readonly TrustSection[] {
       title: "caps per drop",
       lines: [
         `in the beta one drop can hold at most ${capWords}.`,
-        "other tokens have no value cap.",
+        "other tokens on solana have no value cap.",
         "a drop over the cap is refused when you make it.",
       ],
     },

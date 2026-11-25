@@ -76,7 +76,13 @@ import {
   TOKEN_CLAIM_TABLE_ADDRESSES,
   checkLookupTable,
 } from "./lookup-table.js";
-import { RpcError, type Commitment, type SvmRpc, type TransactionMeta } from "./rpc.js";
+import {
+  RpcError,
+  type Commitment,
+  type SignatureStatus,
+  type SvmRpc,
+  type TransactionMeta,
+} from "./rpc.js";
 import {
   compileMessage,
   compileMessageV0,
@@ -208,6 +214,8 @@ export interface SvmRelayerOptions {
   /** The server's unix time for that check. The wall clock by default. */
   readonly nowSeconds?: () => bigint;
   readonly pollMs?: number;
+  /** The time between two copies of an attempt. Default 2,000 ms. */
+  readonly resendMs?: number;
   /** The registry's lookup table for a token `claim_handle`. Absent: legacy only. */
   readonly lookupTable?: { readonly address: Pubkey };
   /** The clock for the read again. `Date.now` by default. */
@@ -504,6 +512,9 @@ export function createSvmRelayer(options: SvmRelayerOptions): SvmRelayer {
   const commitment = options.commitment ?? "confirmed";
   const sleep = options.sleep ?? defaultSleep;
   const pollMs = options.pollMs ?? 1_000;
+  const resendMs = options.resendMs ?? 2_000;
+  /** The copies the last landed attempt took, for its log line. Sends are serial. */
+  let lastCopies = 1;
   /** The claim between two attempts. Sends are serial, so there is one at most. */
   let retrying: { drop: string; leaf: number } | null = null;
   const config = configPda().address;
@@ -642,7 +653,7 @@ export function createSvmRelayer(options: SvmRelayerOptions): SvmRelayer {
           }
           try {
             const table = tableFor(useTable);
-            return await sendOnce(
+            const result = await sendOnce(
               kind,
               instructions,
               drop,
@@ -651,6 +662,10 @@ export function createSvmRelayer(options: SvmRelayerOptions): SvmRelayer {
               price,
               table,
             );
+            log(
+              `solana relayer ${kind} confirmed, attempt ${String(attempt)}, copies ${String(lastCopies)}`,
+            );
+            return result;
           } catch (error) {
             // Only an expiry is sent again, and only while attempts are left.
             if (!(error instanceof TransactionExpiredError) || attempt >= SEND_ATTEMPTS)
@@ -773,21 +788,27 @@ export function createSvmRelayer(options: SvmRelayerOptions): SvmRelayer {
       });
 
       // --- confirm: poll until confirmed, or until the blockhash can no longer be included -----
-      const landed = async (): Promise<TransactionMeta | null> => {
-        const [status] = await rpc.getSignatureStatuses([signature]);
+      const statusOf = async (): Promise<SignatureStatus | null> =>
+        (await rpc.getSignatureStatuses([signature]))[0] ?? null;
+      /** The landed transaction for a status that reached the commitment or failed, else null. */
+      const metaFor = (status: SignatureStatus | null): Promise<TransactionMeta | null> => {
         const level = status?.confirmationStatus ?? null;
         const reached =
           level === "finalized" ||
           (level === "confirmed" && commitment !== "finalized") ||
           (level === "processed" && commitment === "processed");
-        if (status === null || status === undefined || !(reached || status.err !== null)) {
-          return null;
-        }
+        if (status === null || !(reached || status.err !== null)) return Promise.resolve(null);
         return rpc.getTransaction(signature, commitment);
       };
+      const landed = async (): Promise<TransactionMeta | null> => metaFor(await statusOf());
+      // The same signed bytes again, every `resendMs`, while nothing is seen.
+      const resendEvery = Math.max(1, Math.round(resendMs / pollMs));
+      let copies = 1;
+      let emptyReads = 0;
       let meta: TransactionMeta;
       for (;;) {
-        const seen = await landed();
+        const status = await statusOf();
+        const seen = await metaFor(status);
         if (seen !== null) {
           meta = seen;
           break;
@@ -808,8 +829,22 @@ export function createSvmRelayer(options: SvmRelayerOptions): SvmRelayer {
           await options.recorder?.onFailed({ signature, error: message });
           throw new TransactionExpiredError(kind, signature);
         }
+        if (status === null) {
+          emptyReads += 1;
+          if (emptyReads % resendEvery === 0) {
+            copies += 1;
+            // Every second copy to the backup url; an error on a copy is ignored, the status
+            // read decides. The same signature lands at most once.
+            try {
+              await rpc.sendCopy(tx.bytes, copies % 2 === 0 ? "backup" : "main");
+            } catch {
+              // A copy that did not reach the node is one more lost copy.
+            }
+          }
+        }
         await sleep(pollMs);
       }
+      lastCopies = copies;
 
       const result: SvmRelayerResult = {
         signature,

@@ -72,7 +72,7 @@ describe("the words", () => {
 
   it("the notice and the tick box", () => {
     expect(BETA_NOTICE).toBe(
-      "dropchad is in beta. each drop has a limit while we grow: 2 SOL, 200 USDC, 200 USDT or 200 USD1 on solana. other tokens have no limit.",
+      "dropchad is in beta. each drop has a limit while we grow: 2 SOL, 200 USDC, 200 USDT or 200 USD1 on solana. other tokens on solana have no limit.",
     );
     expect(BETA_TICK).toBe("i understand dropchad is in beta and i send at my own risk.");
   });
@@ -165,7 +165,7 @@ describe("the create page", () => {
   );
 
   it("starts the form with the beta flag of the site: mainnet only", () => {
-    expect(page).toMatch(/initialForm\(start, initialMode, !TESTNET_ONLY\)/);
+    expect(page).toMatch(/initialForm\(start, initialMode, !TESTNET_ONLY, prefill\)/);
     expect(page).toMatch(/import \{[^}]*TESTNET_ONLY[^}]*\} from "@\/lib\/chains"/);
   });
 

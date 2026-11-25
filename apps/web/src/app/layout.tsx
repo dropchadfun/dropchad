@@ -58,9 +58,21 @@ export const viewport: Viewport = {
 /**
  * The nonce of this request, from `src/proxy.ts`. Reading it
  * renders every page per request, so every page can carry it.
+ *
+ * The overlay page for OBS, is drawn bare: a clear background, no
+ * header, footer, banner or popup. `src/proxy.ts` marks only `/overlay`.
  */
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const requestHeaders = await headers();
+  const nonce = requestHeaders.get("x-nonce") ?? undefined;
+  const bare = requestHeaders.get("x-dc-bare") === "overlay";
+  if (bare) {
+    return (
+      <html lang="en" className={`${inter.variable} ${grotesk.variable} overlay-bare h-full`}>
+        <body className="min-h-full">{children}</body>
+      </html>
+    );
+  }
   // read per request, 1.5 s at most; a failed or slow read is no banner.
   const pauseText = await readPauseText();
   // The beta card lines of the live chains, from the api switch.

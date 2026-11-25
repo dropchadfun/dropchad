@@ -28,7 +28,7 @@ const EXPECTED: { q: string; lines: string[] }[] = [
     q: "which chains and coins",
     lines: [
       "on Solana you can drop SOL, USDC, USDT and most Solana tokens, like memecoins or project tokens",
-      "on Robinhood Chain you can drop ETH, USDG and most Robinhood Chain tokens, like memecoins or project tokens",
+      "on Robinhood Chain you can drop ETH and USDG",
       "risky tokens, ones that can be frozen or changed later, are refused",
     ],
   },

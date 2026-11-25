@@ -424,6 +424,7 @@ function fakeRpc(): SvmRpc {
     getBlockHeight: no,
     simulateTransaction: no,
     sendTransaction: no,
+    sendCopy: no,
     getSignatureStatuses: no,
     getTransaction: (signature) => {
       const tx = txs.get(signature);

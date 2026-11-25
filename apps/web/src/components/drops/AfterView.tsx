@@ -4,6 +4,7 @@ import { ChainBadge } from "@/components/chains/ChainBadge";
 import { FedList, FedProgress, type PaidEntry } from "@/components/drops/FedList";
 import { StatusChip } from "@/components/drops/StatusChip";
 import { DropGif } from "@/components/drops/DropGif";
+import { VoicePlayer } from "@/components/drops/VoicePlayer";
 import { TestnetMark } from "@/components/site/Wordmark";
 import { TokenRow, tokenCardShows } from "@/components/drops/TokenRow";
 import { dropLines } from "@/components/drops/drop-lines";
@@ -15,7 +16,7 @@ import { Avatar } from "@/components/site/Avatar";
 import { MainTagPill } from "@/components/site/MainTag";
 import { StreamLinks } from "@/components/site/StreamLinks";
 import { XLink } from "@/components/site/XLink";
-import type { DropDetail, Profile } from "@/lib/api";
+import { dropVoiceAudioPath, type DropDetail, type Profile } from "@/lib/api";
 import { txUrl } from "@/lib/chains";
 import { shortAddress, shortHash } from "@/lib/format";
 
@@ -118,6 +119,13 @@ export function AfterView({
             <StatusChip chip={chip} />
           </span>
         </div>
+
+        {/* The voice message under the sender row. */}
+        <VoicePlayer
+          answer={ours?.voice ?? null}
+          audioUrl={dropVoiceAudioPath(detail.address)}
+          address={detail.address}
+        />
 
         <div className="mt-6">
           <FedProgress

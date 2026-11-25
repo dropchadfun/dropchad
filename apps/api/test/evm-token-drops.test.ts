@@ -29,7 +29,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { CSRF_HEADER } from "../src/auth/session.js";
 import { singleAdapter } from "../src/chain/adapter.js";
-import { createEvmTokenChecker, type Erc20Reads } from "../src/chain/evm/token-check.js";
+import {
+  createEvmTokenChecker,
+  launchpadEntries,
+  type Erc20Reads,
+} from "../src/chain/evm/token-check.js";
 import { decodeNativeFeeSet } from "../src/chain/gateway.js";
 import {
   ALLOWED_SELECTORS,
@@ -64,18 +68,35 @@ const priceOf = (eth: number | null): PriceService => ({
   usdPrice: (symbol) => Promise.resolve(symbol === "ETH" ? eth : null),
 });
 
-/** The chain as the EVM check reads it: TEST is listed and plain, anything else is not listed. */
-function fakeReads(options: { down?: boolean } = {}): Erc20Reads {
+/** A Pons V2 coin, the V2 factory and our adapter, as in the deploy record. */
+const PONS_COIN = getAddress("0xc0de00000000000000000000000000000000c0de");
+const V2_FACTORY = getAddress("0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e");
+const V2_ADAPTER = getAddress("0x2Dee6a94E33d50a17b81B1F47aD36Ba1DcCe9C1b");
+const PONS_ENTRIES = launchpadEntries([
+  { key: "pons-v2", address: V2_FACTORY, adapter: V2_ADAPTER, startBlock: null },
+]);
+
+/**
+ * The chain as the EVM check reads it: TEST is listed and plain, anything else is not listed.
+ * With `pons`, the timelock batch has run: the V2 factory is allowed with our adapter, and the
+ * adapter says yes for `PONS_COIN` only.
+ */
+function fakeReads(options: { down?: boolean; pons?: boolean } = {}): Erc20Reads {
   const up = <T>(value: T) =>
     options.down === true ? Promise.reject(new Error("rpc down")) : Promise.resolve(value);
+  const pons = options.pons === true;
   return {
     code: () => up(`0x6080604052${"00".repeat(64)}` as Hex),
     slot: () => up(0n),
     decimals: () => up(18),
-    name: () => up("Test Coin"),
-    symbol: () => up("TEST"),
+    name: (token) => up(getAddress(token) === PONS_COIN ? "Pons Coin" : "Test Coin"),
+    symbol: (token) => up(getAddress(token) === PONS_COIN ? "PCOIN" : "TEST"),
     allowedToken: (token) => up(getAddress(token) === TEST),
-    fromLaunchpad: () => up(false),
+    allowedTokenFactory: (factory) => up(pons && getAddress(factory) === V2_FACTORY),
+    tokenFactoryAdapter: (factory) =>
+      up(pons && getAddress(factory) === V2_FACTORY ? V2_ADAPTER : zeroAddress),
+    isTokenFromFactory: (adapter, token) =>
+      up(getAddress(adapter) === V2_ADAPTER && getAddress(token) === PONS_COIN),
   };
 }
 
@@ -93,6 +114,8 @@ interface WorldOptions {
   readonly gasPrice?: bigint;
   readonly checker?: boolean;
   readonly readsDown?: boolean;
+  /** The Pons registry entry; `"after"` the timelock batch has run. */
+  readonly pons?: "before" | "after";
   readonly tamperNativeFee?: (fee: bigint) => bigint;
   readonly users?: number;
 }
@@ -111,7 +134,11 @@ async function world(options: WorldOptions = {}) {
       ? {}
       : {
           evmTokenChecker: createEvmTokenChecker({
-            reads: fakeReads({ down: options.readsDown === true }),
+            reads: fakeReads({
+              down: options.readsDown === true,
+              pons: options.pons === "after",
+            }),
+            ...(options.pons === undefined ? {} : { launchpads: PONS_ENTRIES }),
           }),
         }),
     // The tier mechanics at the prices on purpose; the defaults are in config.test.ts.
@@ -417,6 +444,81 @@ describe("GET /api/chains on Robinhood", () => {
     expect(tiers?.[0]).toEqual({ upTo: 5, usd: "3", wei: "1500000000000000" });
     expect(tiers?.[4]).toEqual({ upTo: 500, usd: "40", wei: "20000000000000000" });
   });
+});
+
+// --- Pons coins -----------------------------------------------------------------
+
+describe("Pons coins on Robinhood", () => {
+  it("before the batch: the check and the create refuse with today's text, nothing sent", async () => {
+    const w = await world({ pons: "before" });
+    const checked = await (await w.get(`/api/tokens/${PONS_COIN}?chain=robinhood`)).json();
+    expect(checked).toMatchObject({ ok: false, reason: "it is not on our list yet" });
+    const res = await w.post(tokenBody(PONS_COIN, 2));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: "token_refused",
+      reason: "it is not on our list yet",
+    });
+    expect(w.chain.creates).toHaveLength(0);
+  });
+
+  it("after the batch: the check says pons and names the factory", async () => {
+    const w = await world({ pons: "after" });
+    const res = await w.get(`/api/tokens/${PONS_COIN}?chain=robinhood`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      ok: true,
+      launchpad: "pons",
+      tokenFactory: V2_FACTORY,
+      symbol: "PCOIN",
+    });
+  });
+
+  it("after the batch: createDrop sends the V2 factory, the row and the drop page keep pons", async () => {
+    const w = await world({ pons: "after" });
+    const res = await w.post(tokenBody(PONS_COIN, 2));
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as { drop: { address: string } };
+    const sent = w.chain.creates[0] as CreateDropParams;
+    expect(sent.asset).toBe(PONS_COIN);
+    expect(sent.tokenFactory).toBe(V2_FACTORY);
+    const [row] = await w.rows();
+    expect(row).toMatchObject({ tokenLaunchpad: "pons", tokenSymbol: "PCOIN" });
+    const detail = (await (await w.get(`/api/drops/${created.drop.address}`)).json()) as {
+      ours: { data: { token: Record<string, unknown> } };
+    };
+    expect(detail.ours.data.token).toMatchObject({ mint: PONS_COIN, launchpad: "pons" });
+  });
+
+  it("after the batch: a listed token still sends tokenFactory zero", async () => {
+    const w = await world({ pons: "after" });
+    expect((await w.post(tokenBody(TEST, 2))).status).toBe(201);
+    expect((w.chain.creates[0] as CreateDropParams).tokenFactory).toBe(zeroAddress);
+  });
+
+  it("after the batch: a token on neither list gets the Pons text", async () => {
+    const w = await world({ pons: "after" });
+    const res = await w.post(tokenBody(NOT_LISTED, 2));
+    expect(await res.json()).toMatchObject({
+      error: "token_refused",
+      reason: "only pons coins and listed tokens can be dropped here",
+    });
+  });
+
+  for (const [label, options, expected] of [
+    ["before the batch: []", { pons: "before" }, []],
+    ["after the batch: ['pons']", { pons: "after" }, ["pons"]],
+    ["no token check: null", { checker: false }, null],
+    ["a chain that cannot be read: null", { pons: "after", readsDown: true }, null],
+  ] as const satisfies readonly (readonly [string, WorldOptions, readonly string[] | null])[]) {
+    it(`GET /api/chains launchpads, ${label}`, async () => {
+      const w = await world(options);
+      const body = (await (await w.get("/api/chains")).json()) as {
+        chains: { family: string; launchpads: unknown }[];
+      };
+      expect(body.chains.find((c) => c.family === "evm")?.launchpads).toEqual(expected);
+    });
+  }
 });
 
 // --- the pieces under it ---------------------------------------------------------------------

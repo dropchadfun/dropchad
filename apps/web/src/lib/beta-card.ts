@@ -8,7 +8,7 @@ export const BETA_CARD_TITLE = "dropchad beta 🤌";
 export const BETA_CARD_HEAD = "max per drop";
 
 export const BETA_CARD_TAIL = [
-  "memecoins, no limit",
+  "memecoins on Solana, no limit",
   "we start small on purpose",
   "limits go up step by step",
 ] as const;

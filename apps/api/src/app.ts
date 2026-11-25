@@ -14,11 +14,12 @@ import { Hono } from "hono";
 import type { XClient } from "./auth/x-client.js";
 import type { ChainAdapters } from "./chain/adapter.js";
 import type { SvmReader } from "./chain/svm/reader.js";
+import type { EvmTokenChecker } from "./chain/evm/token-check.js";
 import type { TokenChecker } from "./chain/svm/token-check.js";
 import type { Config } from "./config.js";
 import type { Database } from "./db/client.js";
 import type { IndexerClient } from "./indexer/client.js";
-import type { DropEventBus } from "./worker/events.js";
+import type { DropEventBus, ReceiverEventBus } from "./worker/events.js";
 import { createAuthRoutes } from "./routes/auth.js";
 import { createBoardRoutes } from "./routes/boards.js";
 import { createTrendingRoutes } from "./routes/trending.js";
@@ -35,6 +36,15 @@ import { securityHeaders } from "./security-headers.js";
 import { createStreamAuthRoutes } from "./routes/stream-auth.js";
 import { createTokenRoutes } from "./routes/tokens.js";
 import { createUserRoutes } from "./routes/users.js";
+import { createVoiceRoutes } from "./routes/voices.js";
+import { createVoiceCheckRoutes } from "./routes/voice.js";
+import { createVoiceAdminRoutes } from "./routes/voice-admin.js";
+import { createStreamOverlayRoutes } from "./routes/stream-overlay.js";
+import { createOverlayFeedRoutes } from "./routes/overlay.js";
+import { createReportRoutes } from "./routes/report.js";
+import { createOverlayHub, type OverlayHub } from "./stream-overlay.js";
+import type { VoiceChecker } from "./voice-check.js";
+import type { WordList } from "./voice-text.js";
 import type { PriceService } from "./prices/service.js";
 import type { Binders } from "./binder/binders.js";
 import { createBindRoutes } from "./routes/bind.js";
@@ -61,7 +71,7 @@ export interface AppDeps {
    * The live bus the worker emits on and the SSE route listens to. Always present, even with no
    * relayer: a read only api still serves the stream, it just never has anything to say.
    */
-  readonly events: DropEventBus;
+  readonly events: DropEventBus & ReceiverEventBus;
   /**
    * The write side: one chain adapter per configured relayer, each able to send only its own
    * short list of calls. **Optional on purpose.** Without any relayer key the api still starts
@@ -86,7 +96,7 @@ export interface AppDeps {
    * `DropFactoryV3` is recorded in `packages/chains`: `?chain=robinhood` stays
    * `400 chain_not_supported` and Robinhood token drops stay off.
    */
-  readonly evmTokenChecker?: TokenChecker | undefined;
+  readonly evmTokenChecker?: EvmTokenChecker | undefined;
   /** The `fetch` the X handle lookup uses. Absent means the global one; the tests stub it. */
   readonly xFetch?: typeof fetch | undefined;
   /** The `fetch` the Kick and Twitch clients use. Absent means the global one. */
@@ -107,6 +117,20 @@ export interface AppDeps {
   readonly waitingDropsMax?: number | undefined;
   /** alert 5: told of every unhandled error, never its message. Absent means nobody counts. */
   readonly onUnhandledError?: (() => void) | undefined;
+  /**
+   * The ai check model. Absent: every voice check is
+   * `503 voice_check_unavailable`, fail closed.
+   */
+  readonly voiceChecker?: VoiceChecker | undefined;
+  /** The word list of `VOICE_WORDS_FILE`, read at start. Absent: as above. */
+  readonly voiceWords?: WordList | undefined;
+  /** The tickets and the open overlay feeds. Absent: a fresh one. */
+  readonly overlayHub?: OverlayHub | undefined;
+  /**
+   * sends one report to the private alert chat, plain text. `null` when sent, else a
+   * status. Absent (no private chat set up): `503 report_unavailable`.
+   */
+  readonly report?: ((text: string) => Promise<string | null>) | undefined;
 }
 
 export interface AppEnv {
@@ -143,6 +167,19 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   api.route("/handles", createHandleRoutes());
   api.route("/claims", createClaimRoutes());
   api.route("/tokens", createTokenRoutes());
+  // The voice list, `[]` while the switch is off.
+  api.route("/voices", createVoiceRoutes());
+  // The voice text check, `404` while the switch is off.
+  api.route("/voice", createVoiceCheckRoutes());
+  // The fast delete, `404` for everyone but the one admin X id.
+  api.route("/admin/voice", createVoiceAdminRoutes());
+  // 5 and 7: the overlay link, its settings, the ticket and the feed, one hub
+  // for both; `404` while the switch is off.
+  const overlayHub = deps.overlayHub ?? createOverlayHub();
+  api.route("/stream", createStreamOverlayRoutes(overlayHub));
+  api.route("/overlay", createOverlayFeedRoutes(overlayHub));
+  // report a bug or idea, to the private alert chat.
+  api.route("/report", createReportRoutes());
   // Answers 404 unless NODE_ENV is development and the host is localhost. See the file.
   api.route("/dev", createDevRoutes());
 

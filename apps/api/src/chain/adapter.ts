@@ -67,6 +67,8 @@ export interface AdapterCreateParams {
     readonly mint: string;
     readonly tokenProgram: string;
     readonly solFeeLamports: bigint;
+    /** Robinhood: the launchpad factory the check found; absent is zero. */
+    readonly tokenFactory?: string;
   };
 }
 

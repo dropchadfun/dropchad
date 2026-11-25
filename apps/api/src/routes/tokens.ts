@@ -1,8 +1,8 @@
 /**
  * `GET /api/tokens/:mint?chain=solana`, the token check -1.
  * Since `?chain=robinhood` too, once `DropFactoryV3` is recorded: a 20 byte `0x` address,
- * `src/chain/evm/token-check.ts`, `503 robinhood_unavailable`, and the logo route always
- * `404 no_logo` (an ERC20 has no logo). Off until then: `400 chain_not_supported`, as before.
+ * `src/chain/evm/token-check.ts`, `503 robinhood_unavailable`; the logo route
+ * serves the token's own `logo()` the same way. Off until then: `400 chain_not_supported`.
  * No sign in, no database. The rules live in `src/chain/svm/token-check.ts`.
  *
  * - `chain` is required. Solana only for now; `robinhood` is `400 chain_not_supported` until the
@@ -73,16 +73,17 @@ export function createTokenRoutes() {
     const bad = badRequest(c, mint);
     if (bad !== null) return bad;
 
-    // An ERC20 carries no logo: the web shows the letter.
-    if (c.req.query("chain") === "robinhood") return c.json({ error: "no_logo" }, 404);
-    const checker = c.get("deps").tokenChecker;
-    if (checker === undefined) return c.json({ error: "solana_unavailable" }, 503);
+    // on Robinhood the logo is the token's own `logo`, kept the same way.
+    const evm = c.req.query("chain") === "robinhood";
+    const down = evm ? "robinhood_unavailable" : "solana_unavailable";
+    const checker = evm ? c.get("deps").evmTokenChecker : c.get("deps").tokenChecker;
+    if (checker === undefined) return c.json({ error: down }, 503);
     let logo;
     try {
       logo = await checker.logo(mint);
     } catch (error) {
       console.error(`token logo for ${mint} failed`, error);
-      return c.json({ error: "solana_unavailable" }, 503);
+      return c.json({ error: down }, 503);
     }
     if (logo === null) return c.json({ error: "no_logo" }, 404);
     return c.body(logo.bytes, 200, {

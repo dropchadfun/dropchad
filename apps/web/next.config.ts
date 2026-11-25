@@ -35,7 +35,26 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
   poweredByHeader: false,
   headers() {
-    return Promise.resolve([{ source: "/(.*)", headers: securityHeaders() }]);
+    return Promise.resolve([
+      { source: "/(.*)", headers: securityHeaders() },
+      // The overlay page: after the site rule, so this value wins.
+      { source: "/overlay", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+    ]);
+  },
+  /**
+   * The chat link `/@<handle>`. A redirect, `307`, never a page
+   * folder: a folder that starts with `@` is a parallel route slot. Any other `/@` path goes to
+   * `/create` with no prefill. The handle in the path wins over a `to` in the query.
+   */
+  redirects() {
+    return Promise.resolve([
+      {
+        source: "/@:handle([A-Za-z0-9_]{1,15})",
+        destination: "/create?to=:handle&voice=1",
+        permanent: false,
+      },
+      { source: "/@:rest(.*)", destination: "/create", permanent: false },
+    ]);
   },
   rewrites() {
     return Promise.resolve([{ source: "/api/:path*", destination: `${apiOrigin}/api/:path*` }]);

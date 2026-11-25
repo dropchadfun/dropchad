@@ -31,6 +31,8 @@ export interface DropCardData {
   readonly claimed: number;
   /** Unix seconds. */
   readonly createdAt: number;
+  /** The voice icon in a list row. */
+  readonly hasVoice?: boolean;
 }
 
 export function chipForOwnState(state: OwnState): Chip {
@@ -123,6 +125,7 @@ export function fromListEntry(entry: DropListEntry): DropCardData {
     receivers: entry.leafCount,
     claimed: Math.max(entry.claimedCount, ours?.paidCount ?? 0),
     createdAt: Number(entry.createdAt),
+    hasVoice: ours?.hasVoice === true,
   };
 }
 
@@ -138,5 +141,6 @@ export function fromOwnCard(card: OwnDropCard): DropCardData {
     receivers: card.leafCount,
     claimed: card.paidCount,
     createdAt: Math.floor(new Date(card.createdAt).getTime() / 1000),
+    hasVoice: card.hasVoice === true,
   };
 }

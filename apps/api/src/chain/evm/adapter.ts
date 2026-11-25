@@ -263,7 +263,9 @@ export function createEvmAdapter(options: EvmAdapterOptions): ChainAdapter {
         nonce: params.nonce,
         fundingPeriod: params.fundingPeriod,
         claimPeriod: params.claimPeriod,
-        tokenFactory: zeroAddress,
+        // The Pons factory whose adapter said yes; zero for the address list.
+        tokenFactory:
+          token?.tokenFactory === undefined ? zeroAddress : getAddress(token.tokenFactory),
         ...(token === undefined ? {} : { nativeFee: token.solFeeLamports }),
       });
 

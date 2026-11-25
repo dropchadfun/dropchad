@@ -24,10 +24,13 @@ import {
   evmAdminFields,
   evmAdminTargets,
   fastMessage,
+  indexerBehindMessage,
+  indexerOkMessage,
   ownerAlertSettings,
   solanaAdminFields,
   type AdminWatch,
   type EthWaitingWatch,
+  type IndexerBehindWatch,
 } from "../src/telegram/owner-alerts.js";
 import { createRelayerAlert } from "../src/telegram/relayer-alert.js";
 import { pubkeyFromBase58 } from "../src/chain/svm/pubkey.js";
@@ -58,12 +61,24 @@ interface Call {
 let handle: DatabaseHandle;
 let clock: Date;
 let calls: Call[];
-let failNext: boolean;
+/** `true` is an http 500; `timeout` the 10 s abort; a code is a network error with that code. */
+let failNext: boolean | "timeout" | "ECONNRESET" | "ECONNREFUSED";
 let logs: string[];
 
 const fakeFetch = (url: string | URL | Request, init?: RequestInit) => {
   const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
   calls.push({ url: href, init: init ?? {} });
+  if (failNext === "timeout") {
+    failNext = false;
+    return Promise.reject(
+      new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+    );
+  }
+  if (failNext === "ECONNRESET" || failNext === "ECONNREFUSED") {
+    const code = failNext;
+    failNext = false;
+    return Promise.reject(new TypeError("fetch failed", { cause: { code } }));
+  }
   if (failNext) {
     failNext = false;
     return Promise.resolve(Response.json({ ok: false }, { status: 500 }));
@@ -82,6 +97,7 @@ function alerts(
     admin?: AdminWatch[];
     apiErrors?: { count: number; minutes: number } | null;
     ethWaiting?: EthWaitingWatch | null;
+    indexerBehind?: IndexerBehindWatch | null;
   } = {},
 ) {
   return createOwnerAlerts({
@@ -97,6 +113,7 @@ function alerts(
     admin: options.admin ?? [],
     apiErrors: options.apiErrors === undefined ? { count: 20, minutes: 5 } : options.apiErrors,
     ethWaiting: options.ethWaiting ?? null,
+    indexerBehind: options.indexerBehind ?? null,
   });
 }
 
@@ -571,7 +588,7 @@ describe("alert 5, api errors", () => {
   });
 });
 
-describe("the live test by hand", () => {
+describe("the test messages by hand", () => {
   it("sends one sample of each text with TEST before the title, writes nothing to alerts_sent", async () => {
     const a = alerts();
     await a.sendSamples();
@@ -582,7 +599,11 @@ describe("the live test by hand", () => {
       "🔴 TEST ADMIN CHANGE, SOLANA DEVNET",
       "🔴 TEST API ERRORS",
       "🟠 TEST ETH WAITING, ROBINHOOD CHAIN TESTNET",
+      "🔴 TEST INDEXER BEHIND, ROBINHOOD CHAIN TESTNET",
+      "🔴 TEST INDEXER BEHIND, ROBINHOOD CHAIN TESTNET",
+      "🟢 TEST INDEXER OK, ROBINHOOD CHAIN TESTNET",
     ]);
+    expect(texts[6]).toContain("No answer for 10 minutes");
     for (const text of texts) expect(text).not.toMatch(/[-:>→–—]/);
     expect(await handle.db.select().from(alertsSent)).toEqual([]);
   });
@@ -745,7 +766,7 @@ describe("alert 1 gets the relayer alert's reads", () => {
 });
 
 describe("alert 3 with V6", () => {
-  // The live testnet entry carries V6 since; the shapes below use made up V6 addresses.
+  // The live testnet entry carries V6; the shapes below use made up V6 addresses.
   const F6 = getAddress("0x00000000000000000000000000000000000000f6");
   const REGISTRY_V2 = getAddress("0x00000000000000000000000000000000000000b2");
   const v6 = {
@@ -956,5 +977,331 @@ describe("alert 6, ETH waiting", () => {
 
   it("not watched without the indexer: no read, nothing sent", async () => {
     expect(await alerts().checkEthWaiting()).toEqual([]);
+  });
+});
+
+describe("alert 7, indexer behind", () => {
+  const CHAIN = "robinhood-testnet";
+  const BEHIND = `indexer_behind:${CHAIN}`;
+  const OK = `indexer_ok:${CHAIN}`;
+  const nowS = () => Math.floor(clock.getTime() / 1000);
+  /** The indexer's `/status`: the block and its time, `ageMinutes` before now. */
+  let status: { block: number; ageMinutes: number } | "down";
+  const watch = (extra: Partial<IndexerBehindWatch> = {}): IndexerBehindWatch => ({
+    chainKey: CHAIN,
+    minutes: 10,
+    read: () =>
+      status === "down"
+        ? Promise.reject(new Error("fetch failed https://secret.example/key"))
+        : Promise.resolve({ block: status.block, time: nowS() - status.ageMinutes * 60 }),
+    ...extra,
+  });
+  const behind = (extra: Partial<IndexerBehindWatch> = {}) =>
+    alerts({ indexerBehind: watch(extra) });
+
+  beforeEach(() => {
+    status = { block: 116_565_910, ageMinutes: 0 };
+  });
+
+  it("the texts: behind, no answer, ok again", () => {
+    expect(indexerBehindMessage(CHAIN, { minutes: 24, block: 116_557_380 })).toBe(
+      [
+        "🔴 INDEXER BEHIND, ROBINHOOD CHAIN TESTNET",
+        "",
+        "Behind 24 minutes",
+        "Block 116557380",
+        "",
+        "New drops and claims do not show on the site yet.",
+        "",
+        "Check the indexer and the head reader on the server.",
+      ].join("\n"),
+    );
+    expect(indexerBehindMessage(CHAIN, { minutes: 10, block: null })).toBe(
+      [
+        "🔴 INDEXER BEHIND, ROBINHOOD CHAIN TESTNET",
+        "",
+        "No answer for 10 minutes",
+        "",
+        "The indexer does not answer. The drop lists show an error.",
+        "",
+        "Check the indexer and the head reader on the server.",
+      ].join("\n"),
+    );
+    expect(indexerOkMessage(CHAIN, 116_565_910)).toBe(
+      [
+        "🟢 INDEXER OK, ROBINHOOD CHAIN TESTNET",
+        "",
+        "Block 116565910",
+        "",
+        "The site follows the chain again.",
+        "",
+        "Nothing to do.",
+      ].join("\n"),
+    );
+    expect(indexerBehindMessage(CHAIN, { minutes: 1, block: 5 })).toContain("Behind 1 minute\n");
+    for (const text of [
+      indexerBehindMessage(CHAIN, { minutes: 24, block: 1 }),
+      indexerBehindMessage(CHAIN, { minutes: 24, block: null }),
+      indexerOkMessage(CHAIN, 1),
+    ]) {
+      expect(text).not.toMatch(/[-:>→–—]/);
+    }
+  });
+
+  it("at the head or less behind than the number: quiet, nothing sent", async () => {
+    status = { block: 1, ageMinutes: 10 };
+    expect(await behind().checkIndexerBehind()).toEqual([{ key: BEHIND, result: "quiet" }]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("more behind than the number: INDEXER BEHIND, then the 30 minute rule", async () => {
+    status = { block: 116_557_380, ageMinutes: 11 };
+    const a = behind();
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "sent" }]);
+    expect(textOf(calls[0])).toBe(indexerBehindMessage(CHAIN, { minutes: 11, block: 116_557_380 }));
+    later(5);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "repeat" }]);
+    later(26);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "sent" }]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("back at the head: one INDEXER OK, then quiet; never an OK without a BEHIND first", async () => {
+    const a = behind();
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "quiet" }]);
+    status = { block: 100, ageMinutes: 15 };
+    later(1);
+    expect((await a.checkIndexerBehind())[0]?.result).toBe("sent");
+    status = { block: 200, ageMinutes: 0 };
+    later(1);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: OK, result: "sent" }]);
+    expect(textOf(calls[1])).toBe(indexerOkMessage(CHAIN, 200));
+    later(1);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "quiet" }]);
+    later(60);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "quiet" }]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a second time behind gets its own OK again", async () => {
+    const a = behind();
+    status = { block: 1, ageMinutes: 20 };
+    await a.checkIndexerBehind();
+    status = { block: 2, ageMinutes: 0 };
+    later(1);
+    await a.checkIndexerBehind();
+    status = { block: 3, ageMinutes: 20 };
+    later(40);
+    expect((await a.checkIndexerBehind())[0]).toEqual({ key: BEHIND, result: "sent" });
+    status = { block: 4, ageMinutes: 0 };
+    later(1);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: OK, result: "sent" }]);
+    expect(calls.map((c) => textOf(c)?.split("\n")[0])).toEqual([
+      "🔴 INDEXER BEHIND, ROBINHOOD CHAIN TESTNET",
+      "🟢 INDEXER OK, ROBINHOOD CHAIN TESTNET",
+      "🔴 INDEXER BEHIND, ROBINHOOD CHAIN TESTNET",
+      "🟢 INDEXER OK, ROBINHOOD CHAIN TESTNET",
+    ]);
+  });
+
+  it("no answer at every check for the number of minutes: INDEXER BEHIND, no error text", async () => {
+    const a = behind();
+    status = "down";
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "quiet" }]);
+    later(9);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "quiet" }]);
+    later(1);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "sent" }]);
+    const text = textOf(calls[0]) ?? "";
+    expect(text).toBe(indexerBehindMessage(CHAIN, { minutes: 10, block: null }));
+    expect(text).not.toContain("secret");
+    expect(logs.join("\n")).not.toContain("secret");
+    status = { block: 7, ageMinutes: 0 };
+    later(1);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: OK, result: "sent" }]);
+  });
+
+  it("one good answer starts the no answer clock again", async () => {
+    const a = behind();
+    status = "down";
+    await a.checkIndexerBehind();
+    later(8);
+    status = { block: 1, ageMinutes: 0 };
+    await a.checkIndexerBehind();
+    status = "down";
+    later(1);
+    await a.checkIndexerBehind();
+    later(9);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "quiet" }]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("a failed send is tried at the next check; the OK too", async () => {
+    const a = behind();
+    status = { block: 1, ageMinutes: 20 };
+    failNext = true;
+    expect((await a.checkIndexerBehind())[0]?.result).toBe("send-failed");
+    later(1);
+    expect((await a.checkIndexerBehind())[0]?.result).toBe("sent");
+    status = { block: 2, ageMinutes: 0 };
+    failNext = true;
+    later(1);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: OK, result: "send-failed" }]);
+    later(1);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: OK, result: "sent" }]);
+  });
+
+  it("a timeout counts as sent, the next minute is a repeat, not a second message", async () => {
+    const a = behind();
+    status = { block: 1, ageMinutes: 20 };
+    failNext = "timeout";
+    expect((await a.checkIndexerBehind())[0]?.result).toBe("sent");
+    expect(logs).toContain(`owner alert ${BEHIND}: counted as sent, timeout`);
+    later(1);
+    expect((await a.checkIndexerBehind())[0]?.result).toBe("repeat");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("an INDEXER OK that times out counts as sent, no second OK", async () => {
+    const a = behind();
+    status = { block: 1, ageMinutes: 20 };
+    await a.checkIndexerBehind();
+    status = { block: 2, ageMinutes: 0 };
+    later(1);
+    failNext = "timeout";
+    expect(await a.checkIndexerBehind()).toEqual([{ key: OK, result: "sent" }]);
+    expect(logs).toContain(`owner alert ${OK}: counted as sent, timeout`);
+    later(1);
+    expect(await a.checkIndexerBehind()).toEqual([{ key: BEHIND, result: "quiet" }]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("ready for the head reader: its newer round time counts, its block is shown", async () => {
+    status = { block: 100, ageMinutes: 60 };
+    const fresh = { block: 9_000, time: nowS() - 30 };
+    expect(await behind({ readReader: () => Promise.resolve(fresh) }).checkIndexerBehind()).toEqual(
+      [{ key: BEHIND, result: "quiet" }],
+    );
+    const stale = { block: 150, time: nowS() - 25 * 60 };
+    const a = behind({ readReader: () => Promise.resolve(stale) });
+    expect((await a.checkIndexerBehind())[0]?.result).toBe("sent");
+    expect(textOf(calls[0])).toContain("Behind 25 minutes\nBlock 150");
+  });
+
+  it("no reader round or a failed reader read counts as none, the indexer's time only", async () => {
+    status = { block: 100, ageMinutes: 60 };
+    const none = behind({ readReader: () => Promise.resolve(null) });
+    expect((await none.checkIndexerBehind())[0]?.result).toBe("sent");
+    expect(textOf(calls[0])).toContain("Behind 60 minutes\nBlock 100");
+    const failed = behind({ readReader: () => Promise.reject(new Error("db")) });
+    expect((await failed.checkIndexerBehind())[0]?.result).toBe("repeat");
+  });
+
+  it("not watched: no read, nothing sent", async () => {
+    expect(await alerts().checkIndexerBehind()).toEqual([]);
+  });
+});
+
+describe("alert 7, the number", () => {
+  it("testnet: 10 minutes by default, or the number set", () => {
+    const testnet = { CHAIN_KEY: "robinhood-testnet", SOLANA_CHAIN_KEY: "solana-devnet" };
+    expect(ownerAlertSettings(testnet).indexerBehind).toEqual({
+      chainKey: "robinhood-testnet",
+      minutes: 10,
+    });
+    expect(
+      ownerAlertSettings({ ...testnet, INDEXER_BEHIND_ALERT_MINUTES: "3" }).indexerBehind,
+    ).toEqual({ chainKey: "robinhood-testnet", minutes: 3 });
+  });
+
+  it("mainnet: not watched unless set by hand, then the number set", () => {
+    const mainnet = { CHAIN_KEY: "robinhood", SOLANA_CHAIN_KEY: "solana" };
+    expect(ownerAlertSettings(mainnet).indexerBehind).toEqual({
+      chainKey: "robinhood",
+      notWatched: "no number set on a mainnet",
+    });
+    expect(
+      ownerAlertSettings({ ...mainnet, INDEXER_BEHIND_ALERT_MINUTES: "5" }).indexerBehind,
+    ).toEqual({ chainKey: "robinhood", minutes: 5 });
+  });
+
+  it("the api refuses to start on a number that is not a whole number above zero", () => {
+    for (const value of ["0", "-1", "1.5", "abc"]) {
+      expect(
+        () => loadConfig({ ...TEST_ENV, INDEXER_BEHIND_ALERT_MINUTES: value }),
+        value,
+      ).toThrow();
+    }
+    expect(
+      loadConfig({ ...TEST_ENV, INDEXER_BEHIND_ALERT_MINUTES: "5" }).INDEXER_BEHIND_ALERT_MINUTES,
+    ).toBe("5");
+  });
+
+  it("the empty line of .env.example is unset: the api starts, mainnet not watched", () => {
+    expect(() => loadConfig({ ...TEST_ENV, INDEXER_BEHIND_ALERT_MINUTES: "" })).not.toThrow();
+    expect(
+      ownerAlertSettings({
+        CHAIN_KEY: "robinhood",
+        SOLANA_CHAIN_KEY: "solana",
+        INDEXER_BEHIND_ALERT_MINUTES: "",
+      }).indexerBehind,
+    ).toEqual({ chainKey: "robinhood", notWatched: "no number set on a mainnet" });
+  });
+});
+
+describe("a send that may have arrived counts as sent", () => {
+  const KEY = "claims:solana-devnet";
+  const many = async () => {
+    for (let i = 0; i < 51; i += 1) await claimTx(i);
+  };
+
+  it("a timeout: sent_at written, the log says counted as sent, the next check is a repeat", async () => {
+    const a = alerts();
+    await many();
+    failNext = "timeout";
+    expect(await a.checkClaims()).toEqual([{ key: KEY, result: "sent" }]);
+    expect(await handle.db.select().from(alertsSent)).toEqual([{ key: KEY, sentAt: clock }]);
+    expect(logs).toContain(`owner alert ${KEY}: counted as sent, timeout`);
+    later(1);
+    expect(await a.checkClaims()).toEqual([{ key: KEY, result: "repeat" }]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("a network error after the request went out (ECONNRESET) counts as sent", async () => {
+    const a = alerts();
+    await many();
+    failNext = "ECONNRESET";
+    expect(await a.checkClaims()).toEqual([{ key: KEY, result: "sent" }]);
+    expect(logs).toContain(`owner alert ${KEY}: counted as sent, network ECONNRESET`);
+    later(1);
+    expect(await a.checkClaims()).toEqual([{ key: KEY, result: "repeat" }]);
+  });
+
+  it("an http error and a network error before the request (ECONNREFUSED) are tried again", async () => {
+    const a = alerts();
+    await many();
+    failNext = true;
+    expect(await a.checkClaims()).toEqual([{ key: KEY, result: "send-failed" }]);
+    failNext = "ECONNREFUSED";
+    expect(await a.checkClaims()).toEqual([{ key: KEY, result: "send-failed" }]);
+    expect(await handle.db.select().from(alertsSent)).toEqual([]);
+    expect(await a.checkClaims()).toEqual([{ key: KEY, result: "sent" }]);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("alert 3: a timeout counts as sent, the change is stored, no second message", async () => {
+    const state = { paused: "false" };
+    const a = alerts({
+      admin: [{ chainKey: "solana-devnet", read: () => Promise.resolve({ ...state }) }],
+    });
+    await a.checkAdmin();
+    state.paused = "true";
+    failNext = "timeout";
+    expect(await a.checkAdmin()).toEqual([
+      { key: "admin:solana-devnet:paused:true", result: "sent" },
+    ]);
+    later(1);
+    expect(await a.checkAdmin()).toEqual([]);
+    expect(calls).toHaveLength(1);
   });
 });

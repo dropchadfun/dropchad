@@ -59,7 +59,8 @@ export default async function Page() {
         {
           title: "tokens",
           lines: [
-            "anyone can drop any token. we do not check tokens. a token here is not a pick by us.",
+            "on solana anyone can drop any token. we do not check tokens. a token here is not a pick by us.",
+            "on robinhood chain only tokens on a list can be dropped. being on the list does not mean a token was checked or approved.",
             "claims are at your own risk.",
             "stablecoins like USDC, USDT and USDG are controlled by their issuers. they can freeze or remove balances. dropchad cannot change that.",
           ],
@@ -74,6 +75,10 @@ export default async function Page() {
             "do not use dropchad for anything illegal.",
             "your wallet and your keys are yours to keep safe.",
           ],
+        },
+        {
+          title: "voice messages",
+          lines: ["the text of a voice message is sent to ElevenLabs to make the audio."],
         },
         {
           title: "no warranty",

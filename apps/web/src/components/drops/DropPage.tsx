@@ -203,6 +203,7 @@ export function DropPage({ initial }: { initial: DropDetail }) {
           paid={paid}
           waiting={phase === "funding"}
           giphy={ours?.giphy ?? null}
+          voice={ours?.voice ?? null}
         />
       </main>
       {share}

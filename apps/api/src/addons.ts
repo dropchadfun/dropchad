@@ -28,7 +28,13 @@ export interface AddonContext {
   /** The raw env: an optional part reads its own names, which `config.ts` does not know. */
   readonly env: Readonly<Record<string, string | undefined>>;
   /** The drop key addresses, so an optional part can keep its own keys apart from them. */
-  readonly keys: { readonly relayer?: Address | undefined; readonly binder?: Address | undefined };
+  readonly keys: {
+    readonly relayer?: Address | undefined;
+    readonly binder?: Address | undefined;
+    /** The drop Solana relayer and binder public keys, base58. */
+    readonly solanaRelayer?: string | undefined;
+    readonly solanaBinder?: string | undefined;
+  };
 }
 
 export interface AddonHandle {

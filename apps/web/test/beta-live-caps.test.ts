@@ -39,7 +39,7 @@ describe("this build with no api answer, Solana alone", () => {
 
   it("the /create notice, exactly", () => {
     expect(BETA_NOTICE).toBe(
-      `dropchad is in beta. each drop has a limit while we grow: ${SOLANA_ALONE}. other tokens have no limit.`,
+      `dropchad is in beta. each drop has a limit while we grow: ${SOLANA_ALONE}. other tokens on solana have no limit.`,
     );
   });
 });

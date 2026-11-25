@@ -72,6 +72,11 @@ export interface ChainInfo {
         readonly wei?: string | null;
       })[]
     | null;
+  /**
+   * The launchpads whose entries count right now, `["pons"]`; `[]` with none;
+   * `null` when the read failed or no token check reads this chain. The `/how` page reads it.
+   */
+  readonly launchpads: readonly string[] | null;
 }
 
 const FEE_TTL_MS = 30_000;
@@ -94,7 +99,7 @@ export function createChainRoutes(pauses: PauseReader = createPauseReader()): Ho
   }
 
   routes.get("/", async (c) => {
-    const { writeSides, now, binders, config, prices } = c.var.deps;
+    const { writeSides, now, binders, config, prices, evmTokenChecker } = c.var.deps;
     // Token drops where the adapter has them: Solana, and Robinhood once `DropFactoryV3` is
     // recorded; the same rule as `POST /api/drops`.
     const tiers = parseTokenFeeTiers(config.TOKEN_FEE_TIERS_USD);
@@ -104,7 +109,12 @@ export function createChainRoutes(pauses: PauseReader = createPauseReader()): Ho
       adapters.map(async (adapter) => {
         const tokens = adapter.tokenVault !== undefined;
         const switchOff = createsSwitchOff(config, adapter.family);
-        const [fee, handle, paused, price] = await Promise.all([
+        // Solana has no launchpad entries; an EVM chain only through its token check.
+        const checker =
+          adapter.family === "evm" && adapter.chainKey === config.CHAIN_KEY
+            ? evmTokenChecker
+            : undefined;
+        const [fee, handle, paused, price, launchpads] = await Promise.all([
           cached(`${adapter.chainKey}:fee`, nowMs, () => adapter.feeConfig()),
           cached(`${adapter.chainKey}:handle`, nowMs, () => handleModeStatus(adapter, binders)),
           // no read when the switch already says off.
@@ -113,6 +123,11 @@ export function createChainRoutes(pauses: PauseReader = createPauseReader()): Ho
           tokens
             ? (prices?.usdPrice(adapter.nativeSymbol) ?? Promise.resolve(null)).catch(() => null)
             : Promise.resolve(null),
+          adapter.family === "svm"
+            ? Promise.resolve([])
+            : checker === undefined
+              ? Promise.resolve(null)
+              : cached(`${adapter.chainKey}:launchpads`, nowMs, () => checker.launchpads()),
         ]);
         return {
           key: adapter.chainKey,
@@ -138,6 +153,7 @@ export function createChainRoutes(pauses: PauseReader = createPauseReader()): Ho
                   : { ...tier, lamports: estimate };
               })
             : null,
+          launchpads,
         };
       }),
     );

@@ -227,6 +227,7 @@ export function createTelegramSender(deps: TelegramSenderDeps): TelegramSender {
       messageId: Number.isSafeInteger(messageId) ? messageId : null,
       sentAt: now,
     });
+    deps.log(`telegram post for ${address} sent at ${now.toISOString()}`);
     return "sent";
   }
 

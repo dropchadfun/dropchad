@@ -22,7 +22,7 @@
     "drizzle-orm": "0.45.4",
     "hono": "^4.13.7",
     "viem": "^2.56.3",
-    "zod": "^4.5.4"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "litesvm": "^1.4.1",

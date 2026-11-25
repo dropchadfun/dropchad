@@ -76,6 +76,10 @@ describe("migrations", () => {
       "0026_binding_valid_until.sql",
       "0027_drop_giphy.sql",
       "0028_telegram_trending.sql",
+      "0029_voice.sql",
+      "0030_head_reader.sql",
+      "0031_head_logs_block_time.sql",
+      "0032_stream_overlay.sql",
     ]);
 
     const tables = await handle.client.query<{ table_name: string }>(
@@ -89,6 +93,8 @@ describe("migrations", () => {
       "drop_jobs",
       "drops",
       "handle_bindings",
+      "head_logs",
+      "head_reader_cursor",
       "oauth_states",
       "profiles",
       "relayer_alerts",
@@ -97,8 +103,12 @@ describe("migrations", () => {
       "relayer_txs",
       "sessions",
       "stream_links",
+      "stream_overlays",
+      "stream_played",
       "telegram_posts",
       "telegram_trending",
+      "voice_clips",
+      "voice_samples",
       "x_handle_lookups",
       "x_lookup_spend",
       "x_users",

@@ -8,8 +8,12 @@
 /** When to ask, counted from the check's answer. */
 export const LOGO_RETRY_MS = [1_000, 3_000, 6_000] as const;
 
-/** Our own logo route for a Solana mint. */
-const logoRoute = (mint: string) => `/api/tokens/${mint}/logo?chain=solana`;
+/**
+ * Our own logo route on the token's chain: a `0x` address is a Robinhood token; a
+ * Solana mint is base58, which never starts with `0x`.
+ */
+const logoRoute = (mint: string) =>
+  `/api/tokens/${mint}/logo?chain=${/^0x[0-9a-fA-F]{40}$/.test(mint) ? "robinhood" : "solana"}`;
 
 /**
  * Ask the logo route at each of `LOGO_RETRY_MS` while nothing is shown yet. `probe` answers true

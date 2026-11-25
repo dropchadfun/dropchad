@@ -29,6 +29,7 @@ import { drops } from "../db/schema.js";
 import { isNeverLive } from "../drops/hidden.js";
 import type { AppEnv } from "../app.js";
 import type { DropEvent } from "../worker/events.js";
+import { noTransform } from "./sse.js";
 
 /** Quiet for this long and a comment goes out, so proxies and load balancers keep the pipe open. */
 export const HEARTBEAT_MS = 15_000;
@@ -50,7 +51,7 @@ export async function dropLiveHandler(c: Context<AppEnv>, address: string): Prom
   // Checksummed on the EVM, as stored on Solana. What the frontend sees in every event.
   const drop = isEvmAddressText(row.address) ? getAddress(row.address) : row.address;
 
-  return streamSSE(c, async (stream) => {
+  const response = streamSSE(c, async (stream) => {
     const queue: DropEvent[] = [];
     let wake: (() => void) | null = null;
     let aborted = false;
@@ -117,4 +118,5 @@ export async function dropLiveHandler(c: Context<AppEnv>, address: string): Prom
       unsubscribe();
     }
   });
+  return noTransform(response);
 }
