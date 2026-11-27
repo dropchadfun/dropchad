@@ -491,6 +491,43 @@ describe("the create quota under parallel creates", () => {
 });
 
 describe("when the chain does not agree", () => {
+  it("refuses before createDrop when the factory predicts another address at send time", async () => {
+    const chain = createFakeChain();
+    const realPredict = chain.predictDrop.bind(chain);
+    let calls = 0;
+    let moved = true;
+    // The first read agrees; the read right before the send names another address.
+    chain.predictDrop = (commitment, nonce) => {
+      calls += 1;
+      if (moved && calls > 1) {
+        return Promise.resolve("0x000000000000000000000000000000000000bEEF" as const);
+      }
+      return realPredict(commitment, nonce);
+    };
+    const { harness, headers } = await signedIn(chain);
+    const response = await harness.app.request("/api/drops", {
+      method: "POST",
+      headers,
+      body: body(),
+    });
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ error: "chain_disagreed" });
+    expect(calls).toBe(2);
+    expect(chain.creates).toHaveLength(0);
+    expect(await harness.deps.db.select().from(drops)).toHaveLength(0);
+
+    // Nothing was sent, so the sender can start again at once.
+    moved = false;
+    const again = await harness.app.request("/api/drops", {
+      method: "POST",
+      headers,
+      body: body(),
+    });
+    expect(again.status).toBe(201);
+    expect(chain.creates).toHaveLength(1);
+    await harness.close();
+  });
+
   it("refuses to write a row when DropCreated names another address", async () => {
     const chain = createFakeChain({
       tamperEvent: (event) => ({

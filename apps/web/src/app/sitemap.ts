@@ -2,13 +2,12 @@ import type { MetadataRoute } from "next";
 
 const SITE = "https://dropchad.com";
 
-/** The site's own pages. No drop, multisend or profile page. */
+/** The site's own pages. No drop, multisend, profile or noindex page. */
 const PATHS = [
   "/",
   "/how",
   "/boards",
   "/create",
-  "/claim",
   "/about",
   "/terms",
   "/privacy",

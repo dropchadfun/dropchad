@@ -18,7 +18,7 @@ const FRAME = "mx-auto w-full max-w-(--container-content) px-4 py-8";
 export function ReportLink({ className }: { className: string }) {
   const pathname = usePathname();
   return (
-    <Link href={reportHref(pathname)} className={className}>
+    <Link href={reportHref(pathname)} rel="nofollow" className={className}>
       report a bug or idea
     </Link>
   );

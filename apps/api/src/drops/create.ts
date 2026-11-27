@@ -14,6 +14,7 @@
  *  5. build the merkle tree **at that address**, and the manifest and its hash
  *  5b. the cap per drop, then the fee guards: every leaf worth the usd
  *     minimum, and the fee covering the relayer's cost. Nothing is sent when any refuses
+ *  5c. on the EVM, the factory's `predictDrop` again: the address the tree was built for
  *  6. send the create call from the relayer and wait for it to confirm
  *  7. read back what the chain made — the `DropCreated` event, or the `Drop` account — and check
  *     every field we care about **against what we sent**
@@ -55,6 +56,7 @@ import type { TokenCheck } from "../chain/svm/token-check.js";
 import type { Binders } from "../binder/binders.js";
 import { handleModeStatus } from "../binder/handle-mode.js";
 import { canonicalAddress } from "../chain/address.js";
+import { PredictionMismatchError } from "../chain/evm/adapter.js";
 import { creatorCommitment, newCommitmentBlind } from "../chain/predict.js";
 import type { Database } from "../db/client.js";
 import { dropHandleLeaves, dropJobs, drops, voiceClips } from "../db/schema.js";
@@ -593,6 +595,25 @@ async function createDropInSlot(
       addressLeaves: mode === "handle" ? 0 : tree.leafCount,
       handleLeaves: mode === "handle" ? tree.leafCount : 0,
     });
+  }
+
+  // --- 5c: the factory still predicts the address the tree was built for -------------
+  if (chain.family === "evm") {
+    try {
+      const again = await chain.predictDrop(commitment, nonce);
+      if (again.taken || canonicalAddress(again.address) !== canonicalAddress(predicted)) {
+        throw new PredictionMismatchError(
+          again.taken ? "drop address (salt used)" : "drop address",
+          predicted,
+          again.address,
+        );
+      }
+    } catch (error) {
+      if (error instanceof PredictionMismatchError) {
+        console.error(`create refused on ${chain.chainKey} before send: ${error.message}`);
+      }
+      throw error;
+    }
   }
 
   // --- 6. send it --------------------------------------------------------------------------

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ReportView, type ReportViewProps } from "@/components/site/ReportBox";
+import { ReportLink, ReportView, type ReportViewProps } from "@/components/site/ReportBox";
 import {
   reportFrom,
   reportHref,
@@ -83,6 +83,16 @@ describe("the link and the page path", () => {
     expect(item).toBeGreaterThan(header.indexOf("your multisends"));
     expect(item).toBeLessThan(header.indexOf("log out"));
     expect(header).toContain("reportHref(pathname)");
+  });
+
+  it("both links are rel nofollow", () => {
+    expect(renderToStaticMarkup(<ReportLink className="x" />)).toMatch(
+      /^<a [^>]*rel="nofollow"[^>]*>report a bug or idea<\/a>$/,
+    );
+    const header = readFileSync(join(__dirname, "../src/components/site/Header.tsx"), "utf8");
+    const start = header.lastIndexOf("<Link", header.indexOf("href={reportHref(pathname)}"));
+    const tag = header.slice(start, header.indexOf(">", header.indexOf("className=", start)));
+    expect(tag).toContain('rel="nofollow"');
   });
 
   it("the menu has stream overlay to /stream, above report a bug or idea", () => {

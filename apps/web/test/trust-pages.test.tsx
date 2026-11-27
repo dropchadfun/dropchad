@@ -435,11 +435,15 @@ describe("sitemap.xml", () => {
   it("the site pages on dropchad.com, no drop, multisend or profile page", () => {
     const urls = sitemap().map((entry) => entry.url);
     expect(urls).toEqual(
-      ["/", "/how", "/boards", "/create", "/claim", "/about", "/terms", "/privacy", "/contact"].map(
-        (path) => (path === "/" ? SITE : `${SITE}${path}`),
+      ["/", "/how", "/boards", "/create", "/about", "/terms", "/privacy", "/contact"].map((path) =>
+        path === "/" ? SITE : `${SITE}${path}`,
       ),
     );
     for (const url of urls) expect(url).not.toMatch(/\/(d|m|u)\//);
+  });
+
+  it("no noindex page, so no /claim", () => {
+    expect(sitemap().map((entry) => entry.url)).not.toContain(`${SITE}/claim`);
   });
 });
 

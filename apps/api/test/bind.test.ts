@@ -56,6 +56,8 @@ const DROP = "0x00000000000000000000000000000000000d0b01";
 const WALLET = "0x1111111111111111111111111111111111110001";
 const SOL_DROP = "9ArT5gUTfmD81oKeNL66RhcWrK9nuaoxuJV2wH7QT9Ra";
 const SOL_WALLET = base58Encode(ed25519.getPublicKey(new Uint8Array(32).fill(9)));
+/** A token mint for a Solana token drop row, the USDC mint. */
+const SOL_TOKEN_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
 let harness: Harness | undefined;
 
@@ -67,7 +69,13 @@ afterEach(async () => {
 
 async function seedHandleDrop(
   h: Harness,
-  args: { address: string; chainKey: string; chainId: number; mode?: "handle" | "address" },
+  args: {
+    address: string;
+    chainKey: string;
+    chainId: number;
+    mode?: "handle" | "address";
+    asset?: string;
+  },
 ): Promise<void> {
   const now = new Date("2026-09-09T00:00:00.000Z");
   await h.deps.db
@@ -88,7 +96,7 @@ async function seedHandleDrop(
     nonce: 0n,
     creatorCommitment: `0x${"33".repeat(32)}`,
     salt: `0x${"44".repeat(32)}`,
-    asset: "native",
+    asset: args.asset ?? "native",
     merkleRoot: `0x${"11".repeat(32)}`,
     manifestHash: `0x${"22".repeat(32)}`,
     manifestJson: "{}",
@@ -418,6 +426,29 @@ describe("POST /api/drops/:address/bind", () => {
     const signature = Buffer.from((stored?.binderSignature ?? "").slice(2), "hex");
     expect(ed25519.verify(signature, message, SOL_BINDER_PUB)).toBe(true);
   });
+
+  it.each([
+    ["the default key", "11111111111111111111111111111111"],
+    // The System Program id is the same 32 zero bytes as the default key.
+    ["the System Program id", "11111111111111111111111111111111"],
+    ["an off curve address", base58Encode(configPda().address)],
+  ])(
+    "Solana token drop: %s is refused, 400 bad_address, nothing signed",
+    async (_name, address) => {
+      const svm = solanaStub();
+      const { h, headers } = await signedIn(adaptersFrom([svm], svm.chainKey));
+      await seedHandleDrop(h, {
+        address: SOL_DROP,
+        chainKey: svm.chainKey,
+        chainId: 103,
+        asset: SOL_TOKEN_MINT,
+      });
+      const res = await bind(h, headers, SOL_DROP, address);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("bad_address");
+      expect(await h.deps.db.select().from(handleBindings)).toHaveLength(0);
+    },
+  );
 
   it("never puts a binder key in a response or a log line", async () => {
     const lines: string[] = [];

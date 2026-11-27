@@ -148,6 +148,7 @@ export function Header({
                   <Link
                     role="menuitem"
                     href={reportHref(pathname)}
+                    rel="nofollow"
                     onClick={() => setMenu(false)}
                     className="interactive flex min-h-11 items-center rounded-md px-3 py-2 hover:bg-chad-surface"
                   >
