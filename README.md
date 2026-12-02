@@ -150,8 +150,8 @@ only, never a value.
 
 ## Security
 
-Found a problem? Email hello@dropchad.com. We never DM you first, and we never ask for your seed
-phrase or private keys.
+Found a problem? Use `report a bug or idea` on dropchad.com, or send us a DM on X at
+x.com/dropchadfun. We never DM you first, and we never ask for your seed phrase or private keys.
 
 ## License
 
