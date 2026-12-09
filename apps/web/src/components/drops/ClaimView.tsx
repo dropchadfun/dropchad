@@ -32,6 +32,7 @@ import { DISPLAY_FIT_STEPS, FitNumber } from "@/components/site/FitNumber";
 import { QuickTokenLogo } from "@/components/site/QuickTokenLogo";
 import { Skeleton } from "@/components/site/Skeleton";
 import { ROW_LOGO, RowAmount, Ticker } from "@/components/site/Ticker";
+import { XLoginNote } from "@/components/site/XLoginNote";
 import { Input } from "@/components/ui/input";
 import { dropVoiceAudioPath, openLive } from "@/lib/api";
 import { familyOf, txUrl } from "@/lib/chains";
@@ -104,6 +105,7 @@ export function ClaimView({
           <a href={claimLoginHref(selected)} className="btn btn-x mt-4 h-11 px-5">
             sign in with X
           </a>
+          <XLoginNote className="mt-3" />
         </section>
       ) : claims === null ? (
         <div className="mt-6 space-y-2">

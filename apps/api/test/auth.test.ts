@@ -3,7 +3,7 @@
  *
  * These tests drive the real routes and the real `XClient`. Nothing is faked except the network.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createHash } from "node:crypto";
 
@@ -114,7 +114,7 @@ describe("GET /api/auth/x/callback", () => {
     const { callback, jar } = await login(harness);
 
     expect(callback.status).toBe(302);
-    expect(callback.headers.get("location")).toBe("http://localhost:3000/?login=ok");
+    expect(callback.headers.get("location")).toBe("http://localhost:3000/?login=ok&x=revoked");
     expect(jar[SESSION_COOKIE]).toBeTruthy();
 
     const tokenCall = harness.x.calls.find((call) => call.url.includes("/oauth2/token"));
@@ -371,6 +371,83 @@ describe("callback failures at X", () => {
     expect(callback.status).toBe(502);
     const rows = await harness.handle.client.query("SELECT * FROM profiles");
     expect(rows.rows).toHaveLength(0);
+  });
+});
+
+/** Every row of every public table, as one string. */
+async function dumpAllTables(h: Harness): Promise<string> {
+  const tables = await h.handle.client.query<{ table_name: string }>(
+    "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
+  );
+  const parts: string[] = [];
+  for (const { table_name } of tables.rows) {
+    const rows = await h.handle.client.query<Record<string, unknown>>(
+      `SELECT * FROM "${table_name}"`,
+    );
+    parts.push(JSON.stringify(rows.rows));
+  }
+  return parts.join("\n");
+}
+
+describe("the X token revoke", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("revokes after a good login, once, and marks the redirect as revoked", async () => {
+    harness = await createHarness();
+    const { callback } = await login(harness);
+
+    expect(callback.headers.get("location")).toBe("http://localhost:3000/?login=ok&x=revoked");
+    expect(harness.x.revoked()).toEqual(["x-access-token-abc"]);
+    const order = harness.x.calls.map((call) => new URL(call.url).pathname);
+    expect(order).toEqual(["/2/oauth2/token", "/2/users/me", "/2/oauth2/revoke"]);
+    const body = new URLSearchParams(
+      harness.x.calls.find((call) => call.url.includes("/oauth2/revoke"))?.body ?? "",
+    );
+    expect(body.get("token_type_hint")).toBe("access_token");
+  });
+
+  it("stores the token in no table and no cookie", async () => {
+    harness = await createHarness();
+    const { callback } = await login(harness);
+
+    expect(await dumpAllTables(harness)).not.toContain("x-access-token-abc");
+    expect(callback.headers.get("set-cookie") ?? "").not.toContain("x-access-token-abc");
+    expect(callback.headers.get("location") ?? "").not.toContain("x-access-token-abc");
+  });
+
+  it("retries a failed revoke and marks it revoked when a retry is confirmed", async () => {
+    harness = await createHarness({ revokeStatuses: [503, 0] });
+    const { callback } = await login(harness);
+
+    expect(harness.x.revoked()).toHaveLength(3);
+    expect(callback.headers.get("location")).toBe("http://localhost:3000/?login=ok&x=revoked");
+  });
+
+  it("still signs the user in when every revoke try fails, without the revoked mark", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    harness = await createHarness({ revokeStatuses: [500, 0, 401] });
+    const { callback, jar } = await login(harness);
+
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get("location")).toBe("http://localhost:3000/?login=ok");
+    expect(jar[SESSION_COOKIE]).toBeTruthy();
+    const profiles = await harness.handle.client.query("SELECT * FROM profiles");
+    expect(profiles.rows).toHaveLength(1);
+
+    // Three tries, then one fixed log line without the token.
+    expect(harness.x.revoked()).toHaveLength(3);
+    expect(warn.mock.calls).toEqual([["x revoke not confirmed"]]);
+    expect(await dumpAllTables(harness)).not.toContain("x-access-token-abc");
+  });
+
+  it("counts only a 200 from X as a confirmed revoke", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    harness = await createHarness({ revokeStatuses: [202, 202, 202] });
+    const { callback } = await login(harness);
+
+    expect(callback.headers.get("location")).toBe("http://localhost:3000/?login=ok");
   });
 });
 

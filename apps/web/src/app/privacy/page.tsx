@@ -22,7 +22,7 @@ export default function Page() {
           title: "when you sign in with X",
           lines: [
             "your X id, handle, name and picture link, to show your profile, your drops and your claims.",
-            "the X login token is used once to read who you are, then revoked. we never keep it, and we can not post for you.",
+            "the X login token is used once to read your X id, handle, name and picture, then we remove our access at once. we never keep it, we never read your posts, and we can not post for you.",
             "if you connect kick or twitch: that account's id and name, only to show a link to your channel. we never keep a kick or twitch login, and unlink deletes it.",
           ],
         },

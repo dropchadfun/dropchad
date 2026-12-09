@@ -11,6 +11,7 @@ import { BetaCard } from "@/components/site/BetaCard";
 import { WelcomePopup } from "@/components/site/WelcomePopup";
 import { Header } from "@/components/site/Header";
 import { SessionProvider } from "@/components/site/SessionProvider";
+import { XRevokedLine } from "@/components/site/XRevokedLine";
 import { betaCardCaps } from "@/lib/beta";
 import { TESTNET_ONLY, liveMainnetKeys } from "@/lib/chains";
 import { readLiveChains } from "@/lib/live-chains";
@@ -86,6 +87,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           {/* The hackathon line: above the top bar, not sticky. */}
           <HackathonLine nonce={nonce} />
           <Header />
+          {/* One quiet line after a login whose X revoke was confirmed. */}
+          <XRevokedLine />
           <div className="flex-1 pb-8 md:pb-12">{children}</div>
           {/* The footer keeps room for the bottom bar on phone. On desktop there is none. */}
           <Footer />

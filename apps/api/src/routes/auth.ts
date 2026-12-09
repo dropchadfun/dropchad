@@ -18,6 +18,7 @@
  *    - the row is **deleted before anything else happens**, so a replayed callback finds nothing
  *    - exchanges the code, reads `GET /2/users/me`, then **revokes the access token**. Nothing is
  *      stored: no access token, no refresh token, and `offline.access` was never requested
+ *    - the revoke is tried up to 3 times; only a confirmed revoke adds `x=revoked` to the redirect
  *    - writes the profile, rotates the session, sets the cookies, redirects to `APP_URL`
  *
  * 3. `POST /api/auth/logout`
@@ -240,21 +241,25 @@ export function createAuthRoutes(): Hono<AppEnv> {
     }
 
     let user;
-    let accessToken: string | undefined;
-    try {
-      accessToken = await xClient.exchangeCode({
-        code: query.code,
-        codeVerifier: stateRow.codeVerifier,
-      });
-      user = await xClient.fetchMe(accessToken);
-    } catch {
-      // Never echo the error: it can contain the code or the token.
-      clearOauthCookie(c);
-      return c.json({ error: "x_auth_failed" }, 502);
-    } finally {
-      // The token has done its one job. No `offline.access` was requested, so there is nothing
-      // else it could ever be used for.
-      if (accessToken !== undefined) await xClient.revokeToken(accessToken);
+    let revoked = false;
+    // The token lives only in this block. After the revoke nothing refers to it any more.
+    {
+      let accessToken: string | undefined;
+      try {
+        accessToken = await xClient.exchangeCode({
+          code: query.code,
+          codeVerifier: stateRow.codeVerifier,
+        });
+        user = await xClient.fetchMe(accessToken);
+      } catch {
+        // Never echo the error: it can contain the code or the token.
+        clearOauthCookie(c);
+        return c.json({ error: "x_auth_failed" }, 502);
+      } finally {
+        // The token has done its one job. No `offline.access` was requested, so there is nothing
+        // else it could ever be used for.
+        if (accessToken !== undefined) revoked = await xClient.revokeToken(accessToken);
+      }
     }
 
     const session = await createSession(db, {
@@ -273,6 +278,8 @@ export function createAuthRoutes(): Hono<AppEnv> {
     const next = safeNextPath(stateRow.nextPath ?? undefined);
     const landing = new URL(next ?? "/", config.APP_URL);
     landing.searchParams.set("login", "ok");
+    // Only when X confirmed the revoke. The web shows one quiet line for it.
+    if (revoked) landing.searchParams.set("x", "revoked");
     return c.redirect(landing.toString(), 302);
   });
 

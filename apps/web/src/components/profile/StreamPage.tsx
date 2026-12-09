@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { CopyButton } from "@/components/site/CopyButton";
 import { useSession } from "@/components/site/SessionProvider";
+import { XLoginNote } from "@/components/site/XLoginNote";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -224,6 +225,7 @@ export function StreamPageView(props: StreamPageViewProps) {
         <a href="/api/auth/x/start?next=%2Fstream" className="btn btn-x mt-6">
           sign in with X
         </a>
+        <XLoginNote className="mt-3" />
       </main>
     );
   }

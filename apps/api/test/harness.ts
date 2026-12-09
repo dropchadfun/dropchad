@@ -150,6 +150,11 @@ export interface XStubOptions {
   /** Force `users/me` to fail with this status. */
   meStatus?: number;
   accessToken?: string;
+  /**
+   * The revoke answers, one per call, in order; `0` is a network error. After the list: 200.
+   * Absent: every revoke answers 200.
+   */
+  revokeStatuses?: readonly number[];
   /** The accounts `GET /2/users/by` knows. Absent: the lookup is not stubbed. */
   xLookup?: readonly { id: string; username: string; name: string; profile_image_url?: string }[];
 }
@@ -164,6 +169,7 @@ export interface XStub {
 
 export function createXStub(options: XStubOptions = {}): XStub {
   const calls: XCall[] = [];
+  let revokeCalls = 0;
   const accessToken = options.accessToken ?? "x-access-token-abc";
   const user = options.user ?? {
     id: "1234567890",
@@ -212,7 +218,10 @@ export function createXStub(options: XStubOptions = {}): XStub {
     }
 
     if (url.startsWith("https://api.x.com/2/oauth2/revoke")) {
-      return json(200, { revoked: true });
+      const status = options.revokeStatuses?.[revokeCalls] ?? 200;
+      revokeCalls += 1;
+      if (status === 0) return Promise.reject(new TypeError("fetch failed"));
+      return status === 200 ? json(200, { revoked: true }) : json(status, { title: "Error" });
     }
 
     if (url.startsWith("https://api.x.com/2/users/by") && options.xLookup !== undefined) {
@@ -319,6 +328,7 @@ export async function createHarness(
       clientSecret: config.X_CLIENT_SECRET,
       redirectUri: config.xCallbackUrl,
       fetchImpl: x.fetchImpl,
+      revokeRetryDelayMs: 0,
     }),
     indexer: (options.wrapIndexer ?? ((stub) => stub))(
       createIndexerStub(options.indexer),

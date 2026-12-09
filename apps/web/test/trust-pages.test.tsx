@@ -242,7 +242,7 @@ describe("/privacy", () => {
 
   it("the X login, the session, the browser, the chain, the logs", () => {
     const text = words("privacy");
-    expect(text).toMatch(/revoked/);
+    expect(text).toMatch(/remove our access/);
     expect(text).toMatch(/can not post/);
     expect(text).toMatch(/30 days/);
     expect(text).toMatch(/hackathon line/);

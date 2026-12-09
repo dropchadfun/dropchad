@@ -58,6 +58,7 @@ import { Avatar } from "@/components/site/Avatar";
 import { FitNumber } from "@/components/site/FitNumber";
 import { RowAmount, Ticker } from "@/components/site/Ticker";
 import { useSession } from "@/components/site/SessionProvider";
+import { XLoginNote } from "@/components/site/XLoginNote";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -487,6 +488,7 @@ export function CreateDrop({
         <a href={createLoginHref(mode, prefill)} className="btn btn-x mt-6">
           sign in with X
         </a>
+        <XLoginNote className="mt-3" />
       </main>
     );
   }

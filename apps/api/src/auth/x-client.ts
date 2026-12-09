@@ -1,5 +1,5 @@
 /**
- * The X OAuth 2 client. Two calls, plus a best effort revoke.
+ * The X OAuth 2 client. Two calls, plus a revoke with retries.
  *
  * Endpoints, all read on the official docs
  * - authorize   `https://x.com/i/oauth2/authorize`
@@ -28,9 +28,15 @@ export interface XClient {
   authorizeUrl(args: { state: string; codeChallenge: string }): string;
   exchangeCode(args: { code: string; codeVerifier: string }): Promise<string>;
   fetchMe(accessToken: string): Promise<XUser>;
-  /** Best effort, and silent: a failure must never break a login that already succeeded. */
-  revokeToken(accessToken: string): Promise<void>;
+  /**
+   * Revokes the token: up to 3 tries, a short wait between them. True only when X answered 200.
+   * Never throws: a failure must never break a login that already succeeded.
+   */
+  revokeToken(accessToken: string): Promise<boolean>;
 }
+
+/** Tries of the revoke call, the first one included. */
+export const X_REVOKE_TRIES = 3;
 
 export interface XClientOptions {
   readonly clientId: string;
@@ -43,6 +49,8 @@ export interface XClientOptions {
   readonly tokenEndpoint?: string;
   readonly meEndpoint?: string;
   readonly revokeEndpoint?: string;
+  /** The wait between revoke tries, in ms. Tests set 0. */
+  readonly revokeRetryDelayMs?: number;
 }
 
 export class XAuthError extends Error {
@@ -61,6 +69,7 @@ export function createXClient(options: XClientOptions): XClient {
   const tokenEndpoint = options.tokenEndpoint ?? "https://api.x.com/2/oauth2/token";
   const meEndpoint = options.meEndpoint ?? "https://api.x.com/2/users/me";
   const revokeEndpoint = options.revokeEndpoint ?? "https://api.x.com/2/oauth2/revoke";
+  const revokeRetryDelayMs = options.revokeRetryDelayMs ?? 500;
 
   const basicAuth =
     "Basic " +
@@ -161,21 +170,29 @@ export function createXClient(options: XClientOptions): XClient {
     },
 
     async revokeToken(accessToken) {
-      // We asked for no `offline.access`, so there is no refresh token, and this access token has
-      // already done its one job. Revoking is the difference between "we threw it away" and "it
-      // is dead". Best effort: a failure must never break a successful login.
-      try {
-        await doFetch(revokeEndpoint, {
-          method: "POST",
-          headers: {
-            "content-type": "application/x-www-form-urlencoded",
-            authorization: basicAuth,
-          },
-          body: new URLSearchParams({ token: accessToken, token_type_hint: "access_token" }),
-        });
-      } catch {
-        // Swallowed on purpose. Nothing is logged: the message could carry the token.
+      // No `offline.access` was asked for, so there is no refresh token. This access token has
+      // done its one job. Only a 200 from X counts as confirmed.
+      for (let attempt = 1; attempt <= X_REVOKE_TRIES; attempt += 1) {
+        try {
+          const response = await doFetch(revokeEndpoint, {
+            method: "POST",
+            headers: {
+              "content-type": "application/x-www-form-urlencoded",
+              authorization: basicAuth,
+            },
+            body: new URLSearchParams({ token: accessToken, token_type_hint: "access_token" }),
+          });
+          if (response.status === 200) return true;
+        } catch {
+          // Never logged: the error could carry the token.
+        }
+        if (attempt < X_REVOKE_TRIES && revokeRetryDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, revokeRetryDelayMs));
+        }
       }
+      // A fixed line only. Never the token, the error or the answer body.
+      console.warn("x revoke not confirmed");
+      return false;
     },
   };
 }
