@@ -355,9 +355,19 @@ describe("the GIPHY packages GIPHY", () => {
     expect(json(join(WEB, "..", "..", "package.json")).overrides).toEqual({
       "@giphy/js-analytics": "5.0.0",
       "@giphy/js-types": "5.1.0",
-      "@giphy/js-util": "5.2.0",
+      "@giphy/js-util": "5.2.1",
+      "react-use": "17.6.1",
       zod: "4.6.6",
     });
+  });
+
+  it("have the patched react-use, js-cookie and uuid installed under them", () => {
+    const version = (name: string) =>
+      json(join(WEB, "..", "..", "node_modules", name, "package.json")).version;
+    expect(version("@giphy/js-util")).toBe("5.2.1");
+    expect(version("react-use")).toBe("17.6.1");
+    expect(version("js-cookie")).toBe("3.0.8");
+    expect(version("uuid")).toBe("11.1.1");
   });
 });
 

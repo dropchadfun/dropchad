@@ -17,7 +17,7 @@
     "@dropchad/shared": "*",
     "hono": "^4.13.7",
     "ponder": "^0.17.10",
-    "viem": "^2.56.3"
+    "viem": "2.58.10"
   },
   "devDependencies": {
     "typescript": "^5.9.3"

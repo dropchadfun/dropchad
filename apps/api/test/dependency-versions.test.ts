@@ -1,6 +1,7 @@
 /**
  * The dependency upgrade. The api's own `drizzle-orm` and
- * `@hono/node-server` move to 0.45.4 and 2.1.4, pinned exact, no `^`. The audit alerts on these
+ * `@hono/node-server` move to 0.45.4 and 2.1.4, pinned exact, no `^`. Later `@hono/node-server`
+ * 2.1.11 and `hono` 4.13.23. The audit alerts on these
  * two names are on Ponder's own nested copies, not on ours; those stay as Ponder pins them.
  * `zod` 4.6.6 closes GHSA-mrhx-c7xc-m3w5 (memory on oversized constrained collections), pinned
  * exact like the others.
@@ -25,14 +26,18 @@ function installed(...path: string[]): string {
 }
 
 describe("the api dependencies", () => {
-  it("declares drizzle-orm 0.45.4 and @hono/node-server 2.1.4 exactly", () => {
+  it("declares drizzle-orm 0.45.4 and @hono/node-server 2.1.11 exactly", () => {
     expect(declared["drizzle-orm"]).toBe("0.45.4");
-    expect(declared["@hono/node-server"]).toBe("2.1.4");
+    expect(declared["@hono/node-server"]).toBe("2.1.11");
   });
 
-  it("has drizzle-orm 0.45.4 and @hono/node-server 2.1.4 installed", () => {
+  it("has drizzle-orm 0.45.4 and @hono/node-server 2.1.11 installed", () => {
     expect(installed("drizzle-orm")).toBe("0.45.4");
-    expect(installed("@hono", "node-server")).toBe("2.1.4");
+    expect(installed("@hono", "node-server")).toBe("2.1.11");
+  });
+
+  it("has hono 4.13.23 installed", () => {
+    expect(installed("hono")).toBe("4.13.23");
   });
 
   it("declares and has zod 4.6.6 exactly", () => {

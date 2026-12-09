@@ -26,10 +26,10 @@
     "sync:idl:check": "node scripts/sync-idl.mjs --check"
   },
   "dependencies": {
-    "viem": "^2.56.3"
+    "viem": "2.58.10"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
-    "vitest": "^5.0.0"
+    "vitest": "5.0.5"
   }
 }

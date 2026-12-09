@@ -24,15 +24,15 @@ const lock = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8")) a
 };
 
 describe("shadcn is a dev dependency", () => {
-  it("is in devDependencies, exactly 4.23.0, and not in dependencies", () => {
+  it("is in devDependencies, exactly 4.24.1, and not in dependencies", () => {
     expect(web.dependencies?.["shadcn"]).toBeUndefined();
-    expect(web.devDependencies?.["shadcn"]).toBe("4.23.0");
+    expect(web.devDependencies?.["shadcn"]).toBe("4.24.1");
   });
 
   it("is a dev package in the lockfile, at the same version", () => {
-    expect(lock.packages["apps/web"]?.devDependencies?.["shadcn"]).toBe("4.23.0");
+    expect(lock.packages["apps/web"]?.devDependencies?.["shadcn"]).toBe("4.24.1");
     expect(lock.packages["apps/web"]?.dependencies?.["shadcn"]).toBeUndefined();
-    expect(lock.packages["node_modules/shadcn"]?.version).toBe("4.23.0");
+    expect(lock.packages["node_modules/shadcn"]?.version).toBe("4.24.1");
     expect(lock.packages["node_modules/shadcn"]?.dev).toBe(true);
   });
 

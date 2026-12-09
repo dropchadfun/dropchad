@@ -6,7 +6,8 @@
  * `next` 16.4.6 closes GHSA-2464 (image optimization with SVG, fixed by sharp 0.35.5 or later),
  * GHSA-673q (`use cache`) and GHSA-p3m5 (Server Actions). `eslint-config-next` follows to
  * 16.4.6 and `shadcn` (the component generator, a dev tool) to 4.23.0, which drops the audit
- * alerts of its own dependencies.
+ * alerts of its own dependencies. `shadcn` 4.24.1 moves its `systeminformation` and `ts-morph`
+ * past their audit alerts.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,9 +41,9 @@ describe("the web dependencies", () => {
     expect(installed("eslint-config-next")).toBe("16.4.6");
   });
 
-  it("declares and has shadcn exactly 4.23.0", () => {
-    expect(declared.shadcn).toBe("4.23.0");
-    expect(installed("shadcn")).toBe("4.23.0");
+  it("declares and has shadcn exactly 4.24.1", () => {
+    expect(declared.shadcn).toBe("4.24.1");
+    expect(installed("shadcn")).toBe("4.24.1");
   });
 
   it("has sharp 0.35.5 or later installed, the fix for the image optimizer with SVG", () => {
