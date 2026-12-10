@@ -115,6 +115,7 @@ apps/indexer       Ponder indexer for the EVM chains
 apps/web           Next.js site
 packages/shared    merkle tree, ABIs, IDL, types
 packages/chains    chain list and deployed addresses
+audits             security review reports
 ```
 
 ## Run the tests
@@ -152,6 +153,8 @@ only, never a value.
 
 Found a problem? Use `report a bug or idea` on dropchad.com, or send us a DM on X at
 x.com/dropchadfun. We never DM you first, and we never ask for your seed phrase or private keys.
+
+Independent security review, December 2026: [`audits/README.md`](audits/README.md).
 
 ## License
 
