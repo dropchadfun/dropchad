@@ -45,6 +45,15 @@ describe("the api dependencies", () => {
     expect(installed("zod")).toBe("4.6.6");
   });
 
+  it("declares viem 2.58.10 exactly in api, indexer and shared, with ws 8.23.1 installed", () => {
+    for (const app of ["apps/api", "apps/indexer", "packages/shared"]) {
+      const deps = json(join(ROOT, app, "package.json")).dependencies as Record<string, string>;
+      expect(deps["viem"], app).toBe("2.58.10");
+    }
+    expect(installed("viem")).toBe("2.58.10");
+    expect(installed("ws")).toBe("8.23.1");
+  });
+
   it("leaves Ponder's own pinned copies as they are", () => {
     expect(installed("ponder", "node_modules", "drizzle-orm")).toBe("0.41.0");
     expect(installed("ponder", "node_modules", "@hono", "node-server")).toBe("1.19.5");

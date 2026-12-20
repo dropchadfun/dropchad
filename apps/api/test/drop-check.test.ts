@@ -280,18 +280,18 @@ describe("POST /api/drops/check, the people and the cap", () => {
     expect(((await res.json()) as { error: string }).error).toBe("too_many");
   });
 
-  it("drop_too_big: over 2 SOL on the solana mainnet entry, with max, symbol, decimals", async () => {
+  it("drop_too_big: over 20 SOL on the solana mainnet entry, with max, symbol, decimals", async () => {
     const w = await solanaWorld("solana");
     const res = await w.check({
       mode: "address",
       chain: "solana",
       asset: "native",
-      amounts: [SOL.toString(), (SOL + 1n).toString()],
+      amounts: [(10n * SOL).toString(), (10n * SOL + 1n).toString()],
     });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({
       error: "drop_too_big",
-      max: "2000000000",
+      max: "20000000000",
       symbol: "SOL",
       decimals: 9,
     });
@@ -303,7 +303,7 @@ describe("POST /api/drops/check, the people and the cap", () => {
       mode: "address",
       chain: "solana",
       asset: "native",
-      amounts: [(3n * SOL).toString()],
+      amounts: [(21n * SOL).toString()],
     });
     expect(((await res.json()) as { error: string }).error).toBe("drop_too_big");
   });

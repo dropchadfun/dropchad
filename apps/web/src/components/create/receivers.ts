@@ -46,6 +46,11 @@ export function parseReceivers(text: string, options: ParseOptions = EVM): Parse
       errors.push({ line: i + 1, message: "not an address" });
       return;
     }
+    // The api refuses it too.
+    if (options.family === "evm" && /^0x0{40}$/i.test(address)) {
+      errors.push({ line: i + 1, message: "the zero address would burn the payout" });
+      return;
+    }
     if (amount === undefined) {
       errors.push({ line: i + 1, message: "missing amount" });
       return;

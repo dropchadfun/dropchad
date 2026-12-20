@@ -94,7 +94,7 @@ const EXPECTED: { q: string; lines: string[] }[] = [
     lines: [
       "up to 500 people per drop",
       "at least 1 usd per person",
-      "during the beta, up to 2 SOL, 0.1 ETH or 200 of a stablecoin per drop",
+      "during the beta, up to 20 SOL, 1 ETH or 2,000 USDC, USDT, USD1 or USDG per drop",
     ],
   },
   {

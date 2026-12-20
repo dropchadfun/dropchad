@@ -1,6 +1,6 @@
 /**
  * The cap per drop: api env per
- * chain, 2 SOL, 0.1 ETH, 200 whole tokens of each quick token, no value cap on any other token,
+ * chain, 20 SOL, 1 ETH, 2,000 whole tokens of each quick token, no value cap on any other token,
  * **on mainnet chains only**, picked by the chain's `kind` like `MIN_RECEIVER_USD_MAINNET`. A
  * testnet has no cap and works as before. `totalEntitlements` is counted, never the fee. At the
  * cap is allowed; one base unit over is `400 drop_too_big` with `max`, `symbol` and `decimals`.
@@ -46,6 +46,10 @@ const EVM_REFUND = "0xdddddDDddDdDdddddDdDdDDdDDdDddDdDdDdddDD";
 const MAINNET_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 /** USD1 on Solana mainnet, a quick token since, capped like USDC. */
 const MAINNET_USD1 = "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB";
+/** USDT on Solana mainnet, a quick token of the `solana` entry. */
+const MAINNET_USDT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+/** USDG on Robinhood mainnet, a quick token of the `robinhood` entry. */
+const MAINNET_USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
 /** The Robinhood testnet quick token, `packages/chains`. */
 const TUSDC = getAddress("0x61Cb4e7Be9A366fDa2D4c528b817cc426a039C3C");
 /** Any other ERC20, listed on the factory. */
@@ -196,11 +200,11 @@ const chainOf = (key: string) => {
 };
 
 describe("the caps, config", () => {
-  it("default to 2 SOL, 0.1 ETH and 200 whole tokens", () => {
-    expect(CAPS.SOLANA_MAX_DROP_LAMPORTS).toBe("2000000000");
-    expect(CAPS.EVM_MAX_DROP_WEI).toBe("100000000000000000");
-    expect(CAPS.SOLANA_MAX_DROP_STABLE).toBe("200");
-    expect(CAPS.EVM_MAX_DROP_STABLE).toBe("200");
+  it("default to 20 SOL, 1 ETH and 2,000 whole tokens", () => {
+    expect(CAPS.SOLANA_MAX_DROP_LAMPORTS).toBe("20000000000");
+    expect(CAPS.EVM_MAX_DROP_WEI).toBe("1000000000000000000");
+    expect(CAPS.SOLANA_MAX_DROP_STABLE).toBe("2000");
+    expect(CAPS.EVM_MAX_DROP_STABLE).toBe("2000");
   });
 
   it("take another whole number above zero", () => {
@@ -228,21 +232,21 @@ describe("the caps, config", () => {
 
   it("the printed config shows all four", () => {
     const printed = redactedConfig(CAPS);
-    expect(printed["SOLANA_MAX_DROP_LAMPORTS"]).toBe("2000000000");
-    expect(printed["EVM_MAX_DROP_WEI"]).toBe("100000000000000000");
-    expect(printed["SOLANA_MAX_DROP_STABLE"]).toBe("200");
-    expect(printed["EVM_MAX_DROP_STABLE"]).toBe("200");
+    expect(printed["SOLANA_MAX_DROP_LAMPORTS"]).toBe("20000000000");
+    expect(printed["EVM_MAX_DROP_WEI"]).toBe("1000000000000000000");
+    expect(printed["SOLANA_MAX_DROP_STABLE"]).toBe("2000");
+    expect(printed["EVM_MAX_DROP_STABLE"]).toBe("2000");
   });
 });
 
 describe("a mainnet chain has the caps", () => {
-  it("Solana mainnet: one lamport over 2 SOL is refused, and nothing is written or sent", async () => {
+  it("Solana mainnet: one lamport over 20 SOL is refused, and nothing is written or sent", async () => {
     const w = await solanaWorld("solana");
-    const res = await w.post(solMultisend("solana", [SOL, SOL + 1n]));
+    const res = await w.post(solMultisend("solana", [10n * SOL, 10n * SOL + 1n]));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({
       error: "drop_too_big",
-      max: "2000000000",
+      max: "20000000000",
       symbol: "SOL",
       decimals: 9,
     });
@@ -250,15 +254,15 @@ describe("a mainnet chain has the caps", () => {
     expect(await w.h.deps.db.select().from(drops)).toHaveLength(0);
   });
 
-  it("Solana mainnet: one base unit over 200 USDC is refused", async () => {
+  it("Solana mainnet: one base unit over 2,000 USDC is refused", async () => {
     const w = await solanaWorld("solana");
     const res = await w.post(
-      tokenDrop("solana", MAINNET_USDC, [100n * USDC, 100n * USDC + 1n], SOL_REFUND),
+      tokenDrop("solana", MAINNET_USDC, [1000n * USDC, 1000n * USDC + 1n], SOL_REFUND),
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({
       error: "drop_too_big",
-      max: "200000000",
+      max: "2000000000",
       symbol: "USDC",
       decimals: 6,
     });
@@ -272,33 +276,37 @@ describe("a mainnet chain has the caps", () => {
     expect(await res.json()).toMatchObject({ error: "drop_too_big", max: "100000000" });
   });
 
-  it("Solana mainnet: the caps, and exactly at the cap is allowed", () => {
+  it("Solana mainnet: 20 SOL, exactly at the cap is allowed, one lamport over is not", () => {
     const sol = dropCapFor(CAPS, chainOf("solana"), null);
-    expect(sol).toEqual({ max: 2n * SOL, symbol: "SOL", decimals: 9 });
-    expect(() => checkDropCap(sol, 2n * SOL)).not.toThrow();
-    expect(() => checkDropCap(sol, 2n * SOL + 1n)).toThrow(DropTooBigError);
-    const usdt = dropCapFor(CAPS, chainOf("solana"), {
-      mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
-      decimals: 6,
-    });
-    expect(usdt).toEqual({ max: 200n * USDC, symbol: "USDT", decimals: 6 });
+    expect(sol).toEqual({ max: 20n * SOL, symbol: "SOL", decimals: 9 });
+    expect(() => checkDropCap(sol, 20n * SOL)).not.toThrow();
+    expect(() => checkDropCap(sol, 20n * SOL + 1n)).toThrow(DropTooBigError);
   });
 
-  it("Robinhood mainnet: 0.1 ETH, exactly at the cap is allowed", () => {
+  it("Solana mainnet: 2,000 USDC and 2,000 USDT, at the cap allowed, one base unit over not", () => {
+    for (const [mint, symbol] of [
+      [MAINNET_USDC, "USDC"],
+      [MAINNET_USDT, "USDT"],
+    ] as const) {
+      const cap = dropCapFor(CAPS, chainOf("solana"), { mint, decimals: 6 });
+      expect(cap).toEqual({ max: 2000n * USDC, symbol, decimals: 6 });
+      expect(() => checkDropCap(cap, 2000n * USDC)).not.toThrow();
+      expect(() => checkDropCap(cap, 2000n * USDC + 1n)).toThrow(DropTooBigError);
+    }
+  });
+
+  it("Robinhood mainnet: 1 ETH, exactly at the cap is allowed, one wei over is not", () => {
     const eth = dropCapFor(CAPS, chainOf("robinhood"), null);
-    expect(eth).toEqual({ max: ETH / 10n, symbol: "ETH", decimals: 18 });
-    expect(() => checkDropCap(eth, ETH / 10n)).not.toThrow();
-    expect(() => checkDropCap(eth, ETH / 10n + 1n)).toThrow(DropTooBigError);
+    expect(eth).toEqual({ max: ETH, symbol: "ETH", decimals: 18 });
+    expect(() => checkDropCap(eth, ETH)).not.toThrow();
+    expect(() => checkDropCap(eth, ETH + 1n)).toThrow(DropTooBigError);
   });
 
-  it("Robinhood mainnet: 200 USDG, a quick token", () => {
-    const usdg = dropCapFor(CAPS, chainOf("robinhood"), {
-      mint: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
-      decimals: 6,
-    });
-    expect(usdg).toEqual({ max: 200n * USDC, symbol: "USDG", decimals: 6 });
-    expect(() => checkDropCap(usdg, 200n * USDC)).not.toThrow();
-    expect(() => checkDropCap(usdg, 200n * USDC + 1n)).toThrow(DropTooBigError);
+  it("Robinhood mainnet: 2,000 USDG, a quick token", () => {
+    const usdg = dropCapFor(CAPS, chainOf("robinhood"), { mint: MAINNET_USDG, decimals: 6 });
+    expect(usdg).toEqual({ max: 2000n * USDC, symbol: "USDG", decimals: 6 });
+    expect(() => checkDropCap(usdg, 2000n * USDC)).not.toThrow();
+    expect(() => checkDropCap(usdg, 2000n * USDC + 1n)).toThrow(DropTooBigError);
   });
 
   it("Robinhood testnet: USDG has no cap, as every testnet", () => {
@@ -316,25 +324,25 @@ describe("a mainnet chain has the caps", () => {
     expect(src).not.toContain("USD1ttGY");
   });
 
-  it("Solana mainnet: 200 USD1 as a quick token", () => {
+  it("Solana mainnet: 2,000 USD1 as a quick token", () => {
     const usd1 = dropCapFor(CAPS, chainOf("solana"), { mint: MAINNET_USD1, decimals: 6 });
-    expect(usd1).toEqual({ max: 200n * USDC, symbol: "USD1", decimals: 6 });
-    expect(() => checkDropCap(usd1, 200n * USDC)).not.toThrow();
-    expect(() => checkDropCap(usd1, 200n * USDC + 1n)).toThrow(DropTooBigError);
+    expect(usd1).toEqual({ max: 2000n * USDC, symbol: "USD1", decimals: 6 });
+    expect(() => checkDropCap(usd1, 2000n * USDC)).not.toThrow();
+    expect(() => checkDropCap(usd1, 2000n * USDC + 1n)).toThrow(DropTooBigError);
     expect(dropCapFor(CAPS, chainOf("solana-devnet"), { mint: MAINNET_USD1, decimals: 6 })).toBe(
       null,
     );
   });
 
-  it("Solana mainnet: one base unit over 200 USD1 is refused", async () => {
+  it("Solana mainnet: one base unit over 2,000 USD1 is refused", async () => {
     const w = await solanaWorld("solana");
     const res = await w.post(
-      tokenDrop("solana", MAINNET_USD1, [100n * USDC, 100n * USDC + 1n], SOL_REFUND),
+      tokenDrop("solana", MAINNET_USD1, [1000n * USDC, 1000n * USDC + 1n], SOL_REFUND),
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({
       error: "drop_too_big",
-      max: "200000000",
+      max: "2000000000",
       symbol: "USD1",
       decimals: 6,
     });
@@ -362,31 +370,31 @@ describe("a testnet has no cap at all", () => {
     expect(dropCapFor(CAPS, chainOf("robinhood-testnet"), { mint: TUSDC, decimals: 6 })).toBe(null);
   });
 
-  it("Solana devnet: a SOL drop over 2 SOL is made", async () => {
+  it("Solana devnet: a SOL drop over 20 SOL is made", async () => {
     const w = await solanaWorld("solana-devnet");
-    const res = await w.post(solMultisend("solana-devnet", [2n * SOL, SOL / 2n]));
+    const res = await w.post(solMultisend("solana-devnet", [20n * SOL, SOL / 2n]));
     expect(res.status).toBe(201);
     expect(w.creates()).toBe(1);
   });
 
-  it("Solana devnet: a USDC drop over 200 is made", async () => {
+  it("Solana devnet: a USDC drop over 2,000 is made", async () => {
     const w = await solanaWorld("solana-devnet");
     const res = await w.post(
-      tokenDrop("solana-devnet", DEVNET_USDC, [200n * USDC, 50n * USDC], SOL_REFUND),
+      tokenDrop("solana-devnet", DEVNET_USDC, [2000n * USDC, 50n * USDC], SOL_REFUND),
     );
     expect(res.status).toBe(201);
   });
 
-  it("Robinhood testnet: an ETH drop over 0.1 ETH is made", async () => {
+  it("Robinhood testnet: an ETH drop over 1 ETH is made", async () => {
     const w = await evmWorld();
-    expect((await w.post(ethMultisend([ETH / 10n, ETH / 40n]))).status).toBe(201);
+    expect((await w.post(ethMultisend([ETH, ETH / 40n]))).status).toBe(201);
     expect(w.chain.creates).toHaveLength(1);
   });
 
-  it("Robinhood testnet: a tUSDC drop over 200 is made", async () => {
+  it("Robinhood testnet: a tUSDC drop over 2,000 is made", async () => {
     const w = await evmWorld();
     const res = await w.post(
-      tokenDrop("robinhood-testnet", TUSDC, [200n * USDC, 50n * USDC], EVM_REFUND),
+      tokenDrop("robinhood-testnet", TUSDC, [2000n * USDC, 50n * USDC], EVM_REFUND),
     );
     expect(res.status).toBe(201);
   });

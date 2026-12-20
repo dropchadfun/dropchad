@@ -21,7 +21,7 @@
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 
 import type { Database } from "../db/client.js";
-import { xHandleLookups, xLookupSpend, xUsers } from "../db/schema.js";
+import { profiles, xHandleLookups, xLookupSpend, xUsers } from "../db/schema.js";
 
 /** The X username format, from the `GET /2/users/by` docs. */
 export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
@@ -236,6 +236,9 @@ export async function resolveHandles(options: ResolveOptions): Promise<ResolveRe
               resolvedAt: now,
             },
           });
+        // One handle everywhere: a signed in person's profile
+        // copy follows. No profile is made here.
+        await db.update(profiles).set({ handle: r.handle }).where(eq(profiles.xUserId, r.xUserId));
         await db
           .insert(xHandleLookups)
           .values({ handleLower, xUserId: r.xUserId, resolvedAt: now })

@@ -143,13 +143,18 @@ describe("checkOutcome, what the answer means", () => {
   it("drop_too_big: the create sentence with the cap, and its code for the line under total", () => {
     expect(
       checkOutcome(
-        err(400, { error: "drop_too_big", max: "100000000000000000", symbol: "ETH", decimals: 18 }),
+        err(400, {
+          error: "drop_too_big",
+          max: "1000000000000000000",
+          symbol: "ETH",
+          decimals: 18,
+        }),
         ETH,
       ),
     ).toEqual({
       state: "refused",
       code: "drop_too_big",
-      message: "over the beta limit: at most 0.1 ETH per drop.",
+      message: "over the beta limit: at most 1 ETH per drop.",
     });
   });
 

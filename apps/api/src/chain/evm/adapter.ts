@@ -125,9 +125,14 @@ export function createEvmAdapter(options: EvmAdapterOptions): ChainAdapter {
 
     parseAddress,
 
+    /** The zero address is refused before the tree is built. */
     normalizeReceivers: (receivers): Receiver<string>[] =>
       normalizeReceivers(
-        receivers.map((r) => ({ recipient: parseAddress(r.recipient), amount: r.amount })),
+        receivers.map((r) => {
+          const recipient = parseAddress(r.recipient);
+          if (recipient === zeroAddress) throw new Error("the zero address would burn the payout");
+          return { recipient, amount: r.amount };
+        }),
       ),
 
     defaultFeeBps: () => gateway.defaultFeeBps(),

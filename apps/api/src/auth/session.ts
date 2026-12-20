@@ -21,7 +21,7 @@ import { createHmac } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 
 import type { Database } from "../db/client.js";
-import { profiles, sessions } from "../db/schema.js";
+import { profiles, sessions, xUsers } from "../db/schema.js";
 import { randomToken } from "./pkce.js";
 import type { XUser } from "./x-client.js";
 
@@ -97,6 +97,12 @@ export async function createSession(
           updatedAt: now,
         },
       });
+    // One handle everywhere: the resolve cache's copy follows,
+    // when it has a row for this X id. No row is made here.
+    await tx
+      .update(xUsers)
+      .set({ handle: args.user.username })
+      .where(eq(xUsers.xUserId, args.user.id));
 
     if (args.previousSessionId !== undefined) {
       await tx

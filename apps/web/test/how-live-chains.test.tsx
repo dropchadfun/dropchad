@@ -72,7 +72,7 @@ describe("Solana alone", () => {
     expect(answer(faq, "what is multisend")).toContain("SOL only, 1 hour to fund");
     expect(answer(faq, "what does it cost")).toContain("1% on SOL drops");
     expect(answer(faq, "are there limits")).toContain(
-      "during the beta, up to 2 SOL or 200 of a stablecoin per drop",
+      "during the beta, up to 20 SOL or 2,000 USDC, USDT or USD1 per drop",
     );
     expect(faq.map((item) => item.q)).toEqual(faqFor(BOTH).map((item) => item.q));
   });
@@ -98,7 +98,7 @@ describe("Solana and Robinhood", () => {
     expect(answer(faq, "what is multisend")).toContain("SOL or ETH only, 1 hour to fund");
     expect(answer(faq, "what does it cost")).toContain("1% on SOL and ETH drops");
     expect(answer(faq, "are there limits")).toContain(
-      "during the beta, up to 2 SOL, 0.1 ETH or 200 of a stablecoin per drop",
+      "during the beta, up to 20 SOL, 1 ETH or 2,000 USDC, USDT, USD1 or USDG per drop",
     );
     expect(tokenTierNote(BOTH)).toBe(
       "token drops: a flat fee by the number of people, paid in SOL or ETH.",

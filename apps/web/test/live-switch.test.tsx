@@ -41,8 +41,9 @@ const pillOf = (key: string, options: Parameters<typeof chainPills>[0] = {}) => 
   return found;
 };
 
-const BOTH = "2 SOL, 0.1 ETH, 200 USDG on robinhood, 200 USDC, 200 USDT or 200 USD1 on solana";
-const SOLANA_ALONE = "2 SOL, 200 USDC, 200 USDT or 200 USD1 on solana";
+const BOTH =
+  "20 SOL, 1 ETH, 2,000 USDG on robinhood, 2,000 USDC, 2,000 USDT or 2,000 USD1 on solana";
+const SOLANA_ALONE = "20 SOL, 2,000 USDC, 2,000 USDT or 2,000 USD1 on solana";
 
 describe("which chains need the api", () => {
   it("one list in lib/chains.ts, robinhood only", () => {
@@ -89,18 +90,18 @@ describe("one rule for the cap words, the beta card and /how", () => {
     expect(dropCapWords(liveMainnetKeys(chains, NO_API_VIEW))).toBe(SOLANA_ALONE);
     expect(dropCapWords(liveMainnetKeys(chains, LISTED))).toBe(BOTH);
     expect(betaNotice(liveMainnetKeys(chains, LISTED))).toBe(
-      `dropchad is in beta. each drop has a limit while we grow: ${BOTH}. other tokens on solana have no limit.`,
+      `dropchad is in beta. each drop has a limit while we grow: ${BOTH}. other tokens have no limit.`,
     );
   });
 
   it("the beta card lines follow the view", () => {
     expect(betaCardCaps(liveMainnetKeys(chains, NO_API_VIEW))).toEqual([
-      "2 SOL",
-      "200 USDC",
-      "200 USDT",
-      "200 USD1",
+      "20 SOL",
+      "2,000 USDC",
+      "2,000 USDT",
+      "2,000 USD1",
     ]);
-    expect(betaCardCaps(liveMainnetKeys(chains, LISTED))).toContain("0.1 ETH");
+    expect(betaCardCaps(liveMainnetKeys(chains, LISTED))).toContain("1 ETH");
   });
 
   it("/terms and /about: the caps section takes the words it is given", () => {

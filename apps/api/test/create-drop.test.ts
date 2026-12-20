@@ -155,6 +155,27 @@ describe("POST /api/drops, the body", () => {
     expect(response.status).toBe(400);
   });
 
+  it("refuses the zero address as a receiver, before the tree", async () => {
+    const zero = "0x0000000000000000000000000000000000000000";
+    const response = await harness.app.request("/api/drops", {
+      method: "POST",
+      headers,
+      body: body({
+        receivers: [
+          { address: A, amount: "100000000000000" },
+          { address: zero, amount: "100000000000000" },
+        ],
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: "invalid_receivers",
+      message: "the zero address would burn the payout",
+    });
+    expect(await harness.deps.db.select().from(drops)).toHaveLength(0);
+    expect(await harness.deps.db.select().from(dropJobs)).toHaveLength(0);
+  });
+
   it("refuses an amount that is not whole wei", async () => {
     const response = await harness.app.request("/api/drops", {
       method: "POST",

@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { BETA_NOTICE, DROP_CAPS, dropCapWords } from "@/lib/beta";
 import { liveMainnetKeys } from "@/lib/chains";
 
-const SOLANA_ALONE = "2 SOL, 200 USDC, 200 USDT or 200 USD1 on solana";
+const SOLANA_ALONE = "20 SOL, 2,000 USDC, 2,000 USDT or 2,000 USD1 on solana";
 
 describe("the cap words per live chains", () => {
   it("Solana alone", () => {
@@ -18,12 +18,12 @@ describe("the cap words per live chains", () => {
 
   it("Solana and Robinhood: Solana first in the list order", () => {
     expect(dropCapWords(["robinhood", "solana"])).toBe(
-      "2 SOL, 0.1 ETH, 200 USDG on robinhood, 200 USDC, 200 USDT or 200 USD1 on solana",
+      "20 SOL, 1 ETH, 2,000 USDG on robinhood, 2,000 USDC, 2,000 USDT or 2,000 USD1 on solana",
     );
   });
 
   it("Robinhood alone", () => {
-    expect(dropCapWords(["robinhood"])).toBe("0.1 ETH, 200 USDG on robinhood");
+    expect(dropCapWords(["robinhood"])).toBe("1 ETH, 2,000 USDG on robinhood");
   });
 });
 
@@ -39,7 +39,7 @@ describe("this build with no api answer, Solana alone", () => {
 
   it("the /create notice, exactly", () => {
     expect(BETA_NOTICE).toBe(
-      `dropchad is in beta. each drop has a limit while we grow: ${SOLANA_ALONE}. other tokens on solana have no limit.`,
+      `dropchad is in beta. each drop has a limit while we grow: ${SOLANA_ALONE}. other tokens have no limit.`,
     );
   });
 });

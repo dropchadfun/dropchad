@@ -45,30 +45,30 @@ describe("the cap list, one per chain", () => {
   it("Solana and Robinhood, one cap per line", async () => {
     const { DROP_CAP_LINES } = await import("@/lib/beta");
     expect(DROP_CAP_LINES).toEqual({
-      solana: ["2 SOL", "200 USDC", "200 USDT", "200 USD1"],
-      robinhood: ["0.1 ETH", "200 USDG"],
+      solana: ["20 SOL", "2,000 USDC", "2,000 USDT", "2,000 USD1"],
+      robinhood: ["1 ETH", "2,000 USDG"],
     });
   });
 
   it("the DROP_CAPS words are built from it and stay the same", async () => {
     const { DROP_CAPS } = await import("@/lib/beta");
     expect(DROP_CAPS).toBe(
-      "2 SOL, 200 USDC, 200 USDT or 200 USD1 on solana", // with no api answer, Solana alone
+      "20 SOL, 2,000 USDC, 2,000 USDT or 2,000 USD1 on solana", // with no api answer, Solana alone
     );
     expect(read("lib/beta.ts")).toMatch(/DROP_CAPS\s*=[^;]*DROP_CAP_LINES/);
   });
 
   it("the card lists only the live chains, Solana first", async () => {
     const { betaCardCaps } = await import("@/lib/beta");
-    expect(betaCardCaps(["solana"])).toEqual(["2 SOL", "200 USDC", "200 USDT", "200 USD1"]);
-    expect(betaCardCaps(["robinhood"])).toEqual(["0.1 ETH", "200 USDG"]);
+    expect(betaCardCaps(["solana"])).toEqual(["20 SOL", "2,000 USDC", "2,000 USDT", "2,000 USD1"]);
+    expect(betaCardCaps(["robinhood"])).toEqual(["1 ETH", "2,000 USDG"]);
     expect(betaCardCaps(["robinhood", "solana"])).toEqual([
-      "2 SOL",
-      "200 USDC",
-      "200 USDT",
-      "200 USD1",
-      "0.1 ETH",
-      "200 USDG",
+      "20 SOL",
+      "2,000 USDC",
+      "2,000 USDT",
+      "2,000 USD1",
+      "1 ETH",
+      "2,000 USDG",
     ]);
     expect(betaCardCaps([])).toEqual([]);
     expect(betaCardCaps(["solana-devnet", "unknown"])).toEqual([]);

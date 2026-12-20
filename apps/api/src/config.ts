@@ -43,8 +43,8 @@ export const X_SCOPES = ["users.read", "tweet.read"] as const;
  * The two drop periods: the production default is 1 hour of
  * funding and a 3 day claim period. A drop made before keeps what it was created with: both
  * are written into the drop at creation. v1 does not let a user change them, so they are
- * constants here and not request fields. Both sit inside the factory and program bounds of
- * section 6.12; the funding period is the minimum there, which both chains accept.
+ * constants here and not request fields. Both sit inside the factory and program bounds;
+ * the funding period is the minimum there, which both chains accept.
  */
 export const FUNDING_PERIOD_SECONDS = 60 * 60;
 export const CLAIM_PERIOD_SECONDS = 3 * 24 * 60 * 60;
@@ -237,10 +237,10 @@ const schema = z.object({
    * get, per chain: base units for the native coin, whole tokens for each quick token.
    * Other tokens have no value cap. `src/drops/drop-cap.ts`.
    */
-  SOLANA_MAX_DROP_LAMPORTS: capNumber("2000000000"),
-  EVM_MAX_DROP_WEI: capNumber("100000000000000000"),
-  SOLANA_MAX_DROP_STABLE: capNumber("200"),
-  EVM_MAX_DROP_STABLE: capNumber("200"),
+  SOLANA_MAX_DROP_LAMPORTS: capNumber("20000000000"),
+  EVM_MAX_DROP_WEI: capNumber("1000000000000000000"),
+  SOLANA_MAX_DROP_STABLE: capNumber("2000"),
+  EVM_MAX_DROP_STABLE: capNumber("2000"),
   TELEGRAM_CHANNEL_ID: z.string().optional(),
   /**
    * The relayer low balance alert. Off unless `on`. A

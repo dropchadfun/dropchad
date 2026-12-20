@@ -6,8 +6,8 @@
 import { liveMainnetKeys } from "@/lib/chains";
 
 export const DROP_CAP_LINES = {
-  solana: ["2 SOL", "200 USDC", "200 USDT", "200 USD1"],
-  robinhood: ["0.1 ETH", "200 USDG"],
+  solana: ["20 SOL", "2,000 USDC", "2,000 USDT", "2,000 USD1"],
+  robinhood: ["1 ETH", "2,000 USDG"],
 } as const satisfies Readonly<Record<string, readonly [string, ...string[]]>>;
 
 /** The order of the chain names: Solana first. */
@@ -22,7 +22,8 @@ function orList(items: readonly string[]): string {
 
 /**
  * The words of the given live chains only: their coins first, Solana first, then
- * the tokens of each chain. Solana alone: `2 SOL, 200 USDC, 200 USDT or 200 USD1 on solana`.
+ * the tokens of each chain. Solana alone:
+ * `20 SOL, 2,000 USDC, 2,000 USDT or 2,000 USD1 on solana`.
  */
 export function dropCapWords(
   liveKeys: readonly string[],
@@ -47,7 +48,7 @@ export function betaCardCaps(liveKeys: readonly string[]): string[] {
 
 /** Under the `total` tile on step 1 of `/create`, for the given live chains. */
 export function betaNotice(liveKeys: readonly string[]): string {
-  return `dropchad is in beta. each drop has a limit while we grow: ${dropCapWords(liveKeys)}. other tokens on solana have no limit.`;
+  return `dropchad is in beta. each drop has a limit while we grow: ${dropCapWords(liveKeys)}. other tokens have no limit.`;
 }
 
 /** The notice with no api answer. */

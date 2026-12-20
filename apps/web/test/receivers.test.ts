@@ -78,6 +78,14 @@ describe("parseReceivers, bad lines", () => {
     ]);
   });
 
+  it("refuses the zero address on the evm chain", () => {
+    const zero = "0x0000000000000000000000000000000000000000";
+    const parsed = parseReceivers(`${A} 0.0001\n${zero} 0.0001`);
+    expect(parsed.receivers.map((r) => r.address)).toEqual([A]);
+    expect(parsed.errors).toEqual([{ line: 2, message: "the zero address would burn the payout" }]);
+    expect(parsed.totalWei).toBe(WEI_0_0001);
+  });
+
   it("counts a repeated address and keeps both lines, the api merges them", () => {
     const parsed = parseReceivers(`${A} 0.0001\n${A} 0.0002`);
     expect(parsed.receivers).toHaveLength(2);

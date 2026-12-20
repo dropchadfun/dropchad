@@ -66,13 +66,13 @@ function step2(mode: CreateMode, beta: boolean, ...more: FormAction[]): FormStat
 describe("the words", () => {
   it("the caps, written once", () => {
     expect(DROP_CAPS).toBe(
-      "2 SOL, 200 USDC, 200 USDT or 200 USD1 on solana", // with no api answer, Solana alone
+      "20 SOL, 2,000 USDC, 2,000 USDT or 2,000 USD1 on solana", // with no api answer, Solana alone
     );
   });
 
   it("the notice and the tick box", () => {
     expect(BETA_NOTICE).toBe(
-      "dropchad is in beta. each drop has a limit while we grow: 2 SOL, 200 USDC, 200 USDT or 200 USD1 on solana. other tokens on solana have no limit.",
+      "dropchad is in beta. each drop has a limit while we grow: 20 SOL, 2,000 USDC, 2,000 USDT or 2,000 USD1 on solana. other tokens have no limit.",
     );
     expect(BETA_TICK).toBe("i understand dropchad is in beta and i send at my own risk.");
   });

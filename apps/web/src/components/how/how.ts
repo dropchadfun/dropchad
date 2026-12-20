@@ -141,9 +141,24 @@ function coinsAnd(chains: readonly HowChain[]): string {
   return coins(chains).join(" and ");
 }
 
-/** The beta caps of the live chains' coins, then the stablecoins. */
+/**
+ * The beta caps of the live chains: the coins, then the stablecoins by name.
+ * `20 SOL, 1 ETH or 2,000 USDC, USDT, USD1 or USDG`. Caps of different sizes are named one by
+ * one.
+ * No chain known: the line to the create page.
+ */
 function betaLimit(chains: readonly HowChain[]): string {
-  return `during the beta, up to ${orList([...chains.map((key) => DROP_CAP_LINES[key][0]), "200 of a stablecoin"])} per drop`;
+  if (chains.length === 0)
+    return "during the beta, each drop has a limit. the create page shows it";
+  const caps = chains.map((key) => DROP_CAP_LINES[key][0]);
+  const stables = chains.flatMap((key) => DROP_CAP_LINES[key].slice(1));
+  const sizes = new Set(stables.map((cap) => cap.split(" ")[0]));
+  const [size] = [...sizes];
+  const tail =
+    sizes.size === 1 && size !== undefined
+      ? [`${size} ${orList(stables.map((cap) => cap.split(" ").slice(1).join(" ")))}`]
+      : stables;
+  return `during the beta, up to ${orList([...caps, ...tail])} per drop`;
 }
 
 export interface Question {

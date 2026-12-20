@@ -19,8 +19,8 @@ const BETA_LINES = [
   "drops use real coins. only drop what you are ok to lose.",
 ];
 const CAPS_LINES = [
-  "in the beta one drop can hold at most 2 SOL, 200 USDC, 200 USDT or 200 USD1 on solana.",
-  "other tokens on solana have no value cap.",
+  "in the beta one drop can hold at most 20 SOL, 2,000 USDC, 2,000 USDT or 2,000 USD1 on solana.",
+  "other tokens have no value cap.",
   "a drop over the cap is refused when you make it.",
 ];
 
